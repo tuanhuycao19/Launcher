@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Glass Tiles</string>
+    <string name="settings_title">Cài đặt Glass Tiles</string>
+    <string name="settings_heading">cài đặt</string>
+    <string name="notification_service">Glass Tiles – ô động</string>
+    <string name="search_hint">tìm ứng dụng</string>
+    <string name="all_apps">Tất cả ứng dụng</string>
+    <string name="clock">Đồng hồ</string>
+    <string name="battery">Pin %1$d%%</string>
+    <string name="charging">Đang sạc %1$d%%</string>
+    <string name="pin">Ghim vào Start</string>
+    <string name="unpin">Bỏ ghim khỏi Start</string>
+    <string name="app_info">Thông tin ứng dụng</string>
+    <string name="uninstall">Gỡ cài đặt</string>
+    <string name="cannot_open">Không mở được ứng dụng này</string>
+    <string name="pinned">Đã ghim %1$s</string>
+    <string name="edit_tiles">Sắp xếp ô</string>
+    <string name="add_clock">Thêm ô đồng hồ</string>
+    <string name="tiles">ô vuông</string>
+    <string name="opacity">Độ đậm màu: %1$d%%</string>
+    <string name="blur">Độ mờ kính: %1$d%%</string>
+    <string name="corner">Bo góc: %1$d dp</string>
+    <string name="accent">màu nhấn</string>
+    <string name="more_columns">Hiện nhiều ô hơn (6 cột)</string>
+    <string name="white_icons">Biểu tượng trắng kiểu Windows Phone</string>
+    <string name="background">hình nền</string>
+    <string name="bg_pick">Chọn ảnh từ máy</string>
+    <string name="bg_default">Dùng ảnh mặc định</string>
+    <string name="bg_system">Dùng hình nền hệ thống (chỉ trong, không mờ)</string>
+    <string name="bg_apply">Đặt ảnh này làm hình nền của máy</string>
+    <string name="bg_applied">Đã đặt hình nền</string>
+    <string name="bg_failed">Không đọc được ảnh này</string>
+    <string name="system">hệ thống</string>
+    <string name="set_default">Đặt làm launcher mặc định</string>
+    <string name="is_default">Đang là launcher mặc định ✓</string>
+    <string name="notif_access">Ô động: bật quyền đọc thông báo</string>
+    <string name="notif_access_on">Ô động: đã bật ✓</string>
+</resources>

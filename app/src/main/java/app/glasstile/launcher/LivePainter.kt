@@ -19,8 +19,11 @@ import java.text.SimpleDateFormat
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
 import java.util.Date
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.max
 
 /** Draws the calendar, weather, music and photo tiles over their glass. */
@@ -37,7 +40,7 @@ class LivePainter(private val context: Context, private val live: LiveTiles, pri
 
     /** Returns true while it needs another frame. */
     fun draw(canvas: Canvas, tile: Tile, w: Float, h: Float, corner: Float): Boolean {
-        when (tile.key) {
+        if (tile.isCountdown) countdown(canvas, tile, w, h) else when (tile.key) {
             Tile.CALENDAR -> calendar(canvas, tile.size, w, h)
             Tile.WEATHER -> weather(canvas, tile.size, w, h)
             Tile.MUSIC -> music(canvas, tile.size, w, h, corner)
@@ -88,6 +91,11 @@ class LivePainter(private val context: Context, private val live: LiveTiles, pri
         val after = pad + text.measureText(day) + 6 * dp
         line(c, weekday, after, big, 15 * dp, w - after - pad)
 
+        if (prefs.lunar) {
+            val l = LunarDate.today()
+            line(c, context.getString(R.string.lunar_short, l.day, l.month), after, big - 18 * dp, 11 * dp, w - after - pad, alpha = 210)
+        }
+
         val events = live.events
         val message = when {
             !live.canReadCalendar -> context.getString(R.string.calendar_permission)
@@ -124,6 +132,46 @@ class LivePainter(private val context: Context, private val live: LiveTiles, pri
             else -> SimpleDateFormat("EEE d/M", Locale.getDefault()).format(Date(e.begin))
         }
         return if (e.allDay) day else day + " " + DateFormat.getTimeFormat(context).format(Date(e.begin))
+    }
+
+    // ---- Countdown ----------------------------------------------------------------------------
+
+    /** For screen readers; null for other tiles. */
+    fun countdownText(tile: Tile): String? {
+        val days = daysLeft(tile) ?: return null
+        return if (days == 0L) context.getString(R.string.countdown_today) else "$days " + context.getString(unit(days))
+    }
+
+    private fun daysLeft(tile: Tile): Long? {
+        val today = LocalDate.now()
+        return Countdown.decode(tile.data)?.let { ChronoUnit.DAYS.between(today, it.next(today)) }
+    }
+
+    private fun unit(days: Long) = if (days < 0) R.string.countdown_past else R.string.countdown_days
+
+    private fun countdown(c: Canvas, tile: Tile, w: Float, h: Float) {
+        val days = daysLeft(tile) ?: return line(c, tile.label, pad, h - pad, 13 * dp, w - 2 * pad)
+        val number = abs(days).toString()
+        if (tile.size == TileSize.SMALL) {
+            text.textAlign = Paint.Align.CENTER
+            line(c, number, w / 2, h * 0.58f, h * if (number.length > 3) 0.3f else 0.44f, w, thin = true)
+            line(c, tile.label, w / 2, h * 0.86f, 10 * dp, w - 6 * dp)
+            text.textAlign = Paint.Align.LEFT
+            return
+        }
+        val big = 54 * dp
+        if (days == 0L) {
+            line(c, context.getString(R.string.countdown_today), pad, big * 0.8f, 28 * dp, w - 2 * pad, thin = true)
+        } else {
+            line(c, number, pad, big, big, w - 2 * pad, thin = true)
+            val x = pad + text.measureText(number) + 6 * dp
+            line(c, context.getString(unit(days)), x, big, 14 * dp, w - x - 4 * dp)
+        }
+        val date = Countdown.decode(tile.data)!!
+        val day = date.next(LocalDate.now()).format(DateTimeFormatter.ofPattern("EEE, d/M/yyyy", Locale.getDefault()))
+        lines(c, tile.label, pad, big + 8 * dp, 15 * dp, w - 2 * pad, 2)
+        val shown = if (date is Countdown.Lunar) day + "  ·  " + context.getString(R.string.lunar_short, date.day, date.month) else day
+        line(c, shown, pad, h - pad, 11 * dp, w - 2 * pad, alpha = 210)
     }
 
     // ---- Weather ------------------------------------------------------------------------------

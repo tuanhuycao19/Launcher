@@ -5,7 +5,7 @@ import org.json.JSONObject
 
 /**
  * One tile: an app ([AppInfo.key]), an app shortcut, a folder of tiles, an Android widget, or one
- * of the built-in live tiles. [color] overrides the common accent.
+ * of the built-in live tiles. [color] overrides the common accent; [data] is the date of a countdown.
  */
 data class Tile(
     val key: String,
@@ -13,6 +13,7 @@ data class Tile(
     val size: TileSize,
     val children: List<Tile> = emptyList(),
     val color: Int? = null,
+    val data: String? = null,
 ) {
     val isFolder get() = key.startsWith(FOLDER)
     val isShortcut get() = key.startsWith(SHORTCUT)
@@ -21,7 +22,8 @@ data class Tile(
     val canJoinFolder get() = !isFolder && !isBuiltIn && widgetId == null
 
     /** Drawn by the launcher itself. */
-    val isBuiltIn get() = key in BUILT_IN
+    val isBuiltIn get() = key in BUILT_IN || isCountdown
+    val isCountdown get() = key.startsWith(COUNTDOWN)
     val widgetId: Int? get() = if (key.startsWith(WIDGET)) key.substringAfter(':').toIntOrNull() else null
 
     /** What the resize button does. Tiles with much to show also come in LARGE. */
@@ -43,6 +45,10 @@ data class Tile(
         const val PHOTOS = "photos"
         private val BUILT_IN = setOf(CLOCK, CALENDAR, WEATHER, MUSIC, PHOTOS)
         private const val WIDGET = "widget:"
+        private const val COUNTDOWN = "countdown:"
+
+        fun countdown(label: String, date: Countdown) =
+            Tile(COUNTDOWN + java.util.UUID.randomUUID(), label, TileSize.MEDIUM, data = date.encode())
         private const val FOLDER = "folder:"
         private const val SHORTCUT = "shortcut:"
 
@@ -58,6 +64,7 @@ data class Tile(
                 val o = JSONObject().put("key", it.key).put("label", it.label).put("size", it.size.name)
                 if (it.isFolder) o.put("children", encode(it.children))
                 it.color?.let { c -> o.put("color", c) }
+                it.data?.let { d -> o.put("data", d) }
                 put(o)
             }
         }
@@ -69,6 +76,7 @@ data class Tile(
                 o.getString("key"), o.getString("label"), TileSize.valueOf(o.getString("size")),
                 o.optJSONArray("children")?.let(::decode).orEmpty(),
                 if (o.has("color")) o.getInt("color") else null,
+                if (o.has("data")) o.getString("data") else null,
             )
         }
     }

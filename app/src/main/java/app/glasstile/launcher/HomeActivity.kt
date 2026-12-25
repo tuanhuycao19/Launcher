@@ -3,6 +3,8 @@ package app.glasstile.launcher
 import android.app.Activity
 import android.app.role.RoleManager
 import android.content.BroadcastReceiver
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -36,6 +38,8 @@ class HomeActivity : Activity(), Apps.Listener {
     private lateinit var start: StartScroll
     private lateinit var listPage: AppListPage
     private lateinit var pager: Pager
+    private lateinit var undoBar: UndoBar
+    private var keptTiles: List<Tile> = emptyList()
     private var progress = 0f
     private var resumed = false
     private var flipCursor = 0
@@ -91,7 +95,9 @@ class HomeActivity : Activity(), Apps.Listener {
         widgets = Widgets(this)
         if (savedInstanceState == null) widgets.keepOnly(prefs.tiles.orEmpty())
         style = TileStyle(backdrop, apps, LivePainter(this, live, prefs), widgets)
-        special = SpecialTiles(this, prefs, live, widgets, { grid.snapshot().map { it.key }.toSet() }, ::pin)
+        special = SpecialTiles(this, prefs, live, widgets, { grid.snapshot().map { it.key }.toSet() }, ::pin) { v, t ->
+            grid.update(v, t)
+        }
         style.read(prefs, dp)
         buildViews()
         backdrop.addListener(onBackdrop)
@@ -99,6 +105,7 @@ class HomeActivity : Activity(), Apps.Listener {
         apps.listener = this
         apps.start()
         NotificationTiles.onChange = { grid.refresh() }
+        addTile = { t -> if (grid.snapshot().flatten().none { it.key == t.key }) pin(t) }
         askToBeDefaultOnce()
     }
 
@@ -109,7 +116,7 @@ class HomeActivity : Activity(), Apps.Listener {
             columns = prefs.columns
             setTiles(prefs.tiles.orEmpty())
             onLaunch = ::launchTile
-            onEdited = ::save
+            onEdited = ::saveEdit
             onMenu = { v -> showMenu(v.app, v, v) }
             onEditModeChanged = { pager.locked = it }
             onEmptyLongPress = ::showStartMenu
@@ -151,6 +158,9 @@ class HomeActivity : Activity(), Apps.Listener {
             onLaunch = { app, v -> launch(app, v) }
             onMenu = { app, v -> showMenu(app, null, v) }
             onSettings = ::openSettings
+            frequent = { if (prefs.frequent) prefs.usage.top(System.currentTimeMillis()).mapNotNull(apps::exact) else emptyList() }
+            onShortcut = { t, v -> if (!apps.launchShortcut(t, v)) toast(getString(R.string.cannot_open_shortcut)) }
+            onSearchAction = ::search
         }
         pager = Pager(this, start, listPage).apply {
             onScroll = {
@@ -158,15 +168,27 @@ class HomeActivity : Activity(), Apps.Listener {
                 backdropView.invalidate()
                 grid.invalidateTiles()
             }
-            onPage = { if (it == 0) listPage.reset() }
+            onPage = { if (it == 0) listPage.reset() else apps.loadAllShortcuts { if (pager.page == 1) listPage.shortcutsLoaded() } }
         }
+        undoBar = UndoBar(this, onUndo = { tiles ->
+            grid.setTiles(tiles)
+            save(tiles)
+        }, onClosed = ::keepOnlyUsed)
+        val barSpace = (12 * dp).toInt()
         val root = FrameLayout(this).apply {
             addView(backdropView)
             addView(pager)
+            addView(
+                undoBar,
+                FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, (52 * dp).toInt(), Gravity.BOTTOM)
+                    .apply { setMargins(barSpace, 0, barSpace, barSpace) },
+            )
             setOnApplyWindowInsetsListener { _, insets ->
                 val (top, bottom) = verticalInsets(insets)
                 start.setPadding(0, top + (6 * dp).toInt(), 0, bottom)
                 listPage.setInsets(top, bottom)
+                (undoBar.layoutParams as FrameLayout.LayoutParams).bottomMargin = bottom + barSpace
+                undoBar.requestLayout()
                 insets
             }
         }
@@ -197,9 +219,9 @@ class HomeActivity : Activity(), Apps.Listener {
         backdrop.update(prefs)
         val saved = prefs.tiles
         if (saved != null && saved != grid.snapshot()) { // A backup was restored.
-            apps.syncPins(emptyList(), saved)
+            keptTiles = emptyList()
             grid.setTiles(saved)
-            widgets.keepOnly(saved)
+            keepOnlyUsed()
         }
         live.weather = prefs.weather
         live.start(grid.snapshot())
@@ -219,6 +241,7 @@ class HomeActivity : Activity(), Apps.Listener {
         grid.exitEdit()
         grid.closeFolder(animate = false)
         pager.show(0, smooth = false)
+        undoBar.close()
     }
 
     override fun onResume() {
@@ -235,6 +258,7 @@ class HomeActivity : Activity(), Apps.Listener {
         super.onDestroy()
         backdrop.removeListener(onBackdrop)
         NotificationTiles.onChange = null
+        addTile = null
         apps.stop()
         live.destroy()
     }
@@ -268,7 +292,8 @@ class HomeActivity : Activity(), Apps.Listener {
             prefs.tiles = tiles
             grid.setTiles(tiles)
         }
-        apps.syncPins(emptyList(), prefs.tiles.orEmpty())
+        keptTiles = emptyList() // Shortcuts of apps that have just come back need pinning again.
+        keepOnlyUsed()
         grid.refresh()
         listPage.rebuild()
     }
@@ -287,16 +312,33 @@ class HomeActivity : Activity(), Apps.Listener {
             else it.key.startsWith("$packageName/") && it.key.endsWith("#$serial")
         }
         if (after != before) {
+            undoBar.close() // Older layouts still hold the removed app.
             grid.setTiles(after)
             save(after)
         }
     }
 
-    /** Stores the layout and keeps Android's list of pinned shortcuts in step. */
+    /** A change made by hand on Start, which can be undone. */
+    private fun saveEdit(tiles: List<Tile>) {
+        val before = prefs.tiles.orEmpty()
+        if (before == tiles) return
+        val left = tiles.flatten().map { it.key }.toSet()
+        val gone = before.flatten().firstOrNull { it.key !in left }
+        undoBar.offer(before, if (gone != null) getString(R.string.unpinned, gone.label) else getString(R.string.layout_changed))
+        save(tiles)
+    }
+
+    /** Frees widgets and shortcuts that neither Start nor an undo needs. */
+    private fun keepOnlyUsed() {
+        val used = prefs.tiles.orEmpty() + undoBar.remembered
+        apps.syncPins(keptTiles, used)
+        keptTiles = used
+        widgets.keepOnly(used)
+    }
+
     private fun save(tiles: List<Tile>) {
-        apps.syncPins(prefs.tiles.orEmpty(), tiles)
         prefs.tiles = tiles
-        widgets.keepOnly(tiles)
+        keepOnlyUsed()
         live.setTiles(tiles)
     }
 
@@ -315,7 +357,22 @@ class HomeActivity : Activity(), Apps.Listener {
     }
 
     private fun launch(app: AppInfo, v: View) {
-        if (!apps.launch(app, v)) toast(getString(R.string.cannot_open))
+        if (!apps.launch(app, v)) return toast(getString(R.string.cannot_open))
+        if (prefs.frequent) prefs.usage = prefs.usage.opened(app.key, System.currentTimeMillis())
+    }
+
+    private fun search(action: SearchAction, text: String) {
+        fun view(url: String) = Intent(Intent.ACTION_VIEW, Uri.parse(url + Uri.encode(text)))
+        when (action) {
+            SearchAction.COPY -> {
+                getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(text, text))
+                toast(getString(R.string.copied, text))
+            }
+            SearchAction.GOOGLE -> startSafely(view("https://www.google.com/search?q="))
+            SearchAction.YOUTUBE -> startSafely(view("https://www.youtube.com/results?search_query="))
+            SearchAction.MAPS -> startSafely(view("geo:0,0?q="))
+            SearchAction.STORE -> startSafely(view("market://search?q="))
+        }
     }
 
     private fun pin(tile: Tile) {
@@ -399,6 +456,12 @@ class HomeActivity : Activity(), Apps.Listener {
         if (prefs.askedDefault || isDefaultHome()) return
         prefs.askedDefault = true
         requestHomeRole()
+    }
+
+    companion object {
+        /** Lets [PinActivity] add a tile to the running home screen. */
+        var addTile: ((Tile) -> Unit)? = null
+            private set
     }
 }
 

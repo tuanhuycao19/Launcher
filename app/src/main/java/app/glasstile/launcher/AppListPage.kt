@@ -35,7 +35,16 @@ class AppListPage(context: Context, private val style: TileStyle) : FrameLayout(
     private fun px(v: Int) = (v * dp).toInt()
     private val light = Typeface.create("sans-serif-light", Typeface.NORMAL)
 
-    private val rows = ArrayList<Any>() // Char (section header) or AppInfo.
+    /** Most used apps, best first. */
+    var frequent: () -> List<AppInfo> = { emptyList() }
+    var onShortcut: (Tile, View) -> Unit = { _, _ -> }
+    var onSearchAction: (SearchAction, String) -> Unit = { _, _ -> }
+
+    /** A search result that is not an app. [glyph] stands in for an icon. */
+    private class Extra(val title: String, val note: String, val glyph: String, val tile: Tile?, val run: (View) -> Unit)
+    private class Frequent(val apps: List<AppInfo>)
+
+    private val rows = ArrayList<Any>() // Char (section header), AppInfo, Frequent or Extra.
     private val rowAdapter = RowAdapter()
     private val list = ListView(context).apply {
         divider = null
@@ -104,13 +113,18 @@ class AppListPage(context: Context, private val style: TileStyle) : FrameLayout(
             }
         })
         search.setOnEditorActionListener { v, _, _ ->
-            (rows.firstOrNull { it is AppInfo } as? AppInfo)?.let { onLaunch(it, v) }
+            // The best match: an app, else whatever comes first.
+            when (val r = rows.firstOrNull { it is AppInfo } ?: rows.firstOrNull()) {
+                is AppInfo -> onLaunch(r, v)
+                is Extra -> r.run(v)
+            }
             true
         }
         list.setOnItemClickListener { _, view, position, _ ->
             when (val r = rows[position]) {
                 is AppInfo -> onLaunch(r, view)
                 is Char -> openJump()
+                is Extra -> r.run(view)
             }
         }
         list.setOnItemLongClickListener { _, view, position, _ ->
@@ -133,10 +147,12 @@ class AppListPage(context: Context, private val style: TileStyle) : FrameLayout(
     }
 
     fun rebuild() {
-        val q = AppInfo.fold(search.text.toString().trim())
+        val typed = search.text.toString().trim()
+        val q = AppInfo.fold(typed)
         rows.clear()
         val shown = style.apps.list.filter { it.key !in style.hidden }
         if (q.isEmpty()) {
+            frequent().filter { it.key !in style.hidden }.take(5).takeIf { it.isNotEmpty() }?.let { rows += Frequent(it) }
             var last: Char? = null
             for (a in shown) {
                 if (a.letter != last) rows += a.letter
@@ -144,13 +160,33 @@ class AppListPage(context: Context, private val style: TileStyle) : FrameLayout(
                 rows += a
             }
         } else {
+            Calculator.answer(typed)?.let { answer ->
+                rows += Extra("= $answer", context.getString(R.string.search_copy), "=", null) { onSearchAction(SearchAction.COPY, answer) }
+            }
             // Names with a word starting with the query come first.
             rows.addAll(
                 shown.filter { q in it.searchText }
                     .sortedBy { a -> if (a.searchText.split(' ').any { it.startsWith(q) }) 0 else 1 },
             )
+            if (q.length > 1) {
+                val packages = shown.map { it.packageName }.toSet()
+                val words = q.split(' ')
+                style.apps.allShortcuts.filter { s -> s.packageName in packages && words.all { it in s.searchText } }
+                    // Typing an app's name alone lists the app, not everything it offers.
+                    .filter { s -> words.any { it in AppInfo.fold(s.tile.label) } }.take(6)
+                    .forEach { s -> rows += Extra(s.tile.label, s.appLabel, "", s.tile) { onShortcut(s.tile, it) } }
+            }
+            for (a in SearchAction.entries) {
+                if (a == SearchAction.COPY) continue
+                rows += Extra(context.getString(a.label), typed, a.glyph, null) { onSearchAction(a, typed) }
+            }
         }
         rowAdapter.notifyDataSetChanged()
+    }
+
+    /** Repeats the search now that shortcuts are known. */
+    fun shortcutsLoaded() {
+        if (search.text.isNotEmpty()) rebuild()
     }
 
     fun refreshIcons() = rowAdapter.notifyDataSetChanged()
@@ -230,12 +266,19 @@ class AppListPage(context: Context, private val style: TileStyle) : FrameLayout(
         override fun getCount() = rows.size
         override fun getItem(position: Int) = rows[position]
         override fun getItemId(position: Int) = position.toLong()
-        override fun getViewTypeCount() = 2
-        override fun getItemViewType(position: Int) = if (rows[position] is Char) 0 else 1
+        override fun getViewTypeCount() = 4
+        override fun getItemViewType(position: Int) = when (rows[position]) {
+            is Char -> 0
+            is AppInfo -> 1
+            is Extra -> 2
+            else -> 3
+        }
 
         override fun getView(position: Int, convertView: View?, parent: ViewGroup): View =
             when (val r = rows[position]) {
                 is AppInfo -> (convertView as? AppRow ?: AppRow(context)).also { it.bind(r) }
+                is Extra -> (convertView as? ExtraRow ?: ExtraRow(context)).also { it.bind(r) }
+                is Frequent -> (convertView as? FrequentRow ?: FrequentRow(context)).also { it.bind(r) }
                 else -> (convertView as? HeaderRow ?: HeaderRow(context)).also { it.bind(r as Char) }
             }
     }
@@ -286,8 +329,82 @@ class AppListPage(context: Context, private val style: TileStyle) : FrameLayout(
         }
     }
 
+    private inner class ExtraRow(context: Context) : LinearLayout(context) {
+        private val icon = IconBox(context)
+        private fun line(size: Float, tint: Int) = TextView(context).apply {
+            textSize = size
+            typeface = light
+            setTextColor(tint)
+            isSingleLine = true
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        }
+
+        private val title = line(18f, Color.WHITE)
+        private val note = line(13f, 0xB3FFFFFF.toInt())
+
+        init {
+            gravity = Gravity.CENTER_VERTICAL
+            addView(icon, LayoutParams(px(48), px(48)).apply { setMargins(px(16), px(5), 0, px(5)) })
+            addView(
+                LinearLayout(context).apply {
+                    orientation = VERTICAL
+                    setPadding(px(14), 0, px(16), 0)
+                    addView(title)
+                    addView(note)
+                },
+            )
+        }
+
+        fun bind(e: Extra) {
+            title.text = e.title
+            note.text = e.note
+            icon.app = null
+            icon.tile = e.tile
+            icon.glyph = e.glyph
+            icon.invalidate()
+        }
+    }
+
+    private inner class FrequentRow(context: Context) : LinearLayout(context) {
+        init {
+            setPadding(px(10), px(6), px(10), px(4))
+        }
+
+        fun bind(f: Frequent) {
+            removeAllViews()
+            for (i in 0 until 5) {
+                val app = f.apps.getOrNull(i)
+                val cell = LinearLayout(context).apply {
+                    orientation = VERTICAL
+                    gravity = Gravity.CENTER_HORIZONTAL
+                }
+                addView(cell, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)) // Empty cells keep the spacing.
+                if (app == null) continue
+                cell.addView(IconBox(context).apply { this.app = app }, LayoutParams(px(52), px(52)))
+                cell.addView(
+                    TextView(context).apply {
+                        text = app.label
+                        textSize = 12f
+                        gravity = Gravity.CENTER
+                        setTextColor(Color.WHITE)
+                        isSingleLine = true
+                        ellipsize = android.text.TextUtils.TruncateAt.END
+                        setPadding(px(2), px(4), px(2), 0)
+                    },
+                )
+                cell.setOnClickListener { onLaunch(app, cell) }
+                cell.setOnLongClickListener {
+                    onMenu(app, cell)
+                    true
+                }
+            }
+        }
+    }
+
     private inner class IconBox(context: Context) : View(context) {
         var app: AppInfo? = null
+        var tile: Tile? = null
+        var glyph = ""
         private val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
         private val box = android.graphics.RectF()
         override fun onDraw(canvas: Canvas) {
@@ -296,9 +413,24 @@ class AppListPage(context: Context, private val style: TileStyle) : FrameLayout(
             val r = style.corner.coerceAtMost(width / 2f)
             canvas.drawRoundRect(box, r, r, paint)
             paint.color = Color.WHITE
-            val bmp = app?.let { style.apps.icon(it) } ?: return
+            if (glyph.isNotEmpty()) {
+                paint.textSize = height * 0.5f
+                paint.textAlign = Paint.Align.CENTER
+                canvas.drawText(glyph, width / 2f, height * 0.5f - (paint.ascent() + paint.descent()) / 2, paint)
+                return
+            }
+            val bmp = app?.let { style.apps.icon(it) } ?: tile?.let { style.apps.icon(it) } ?: return
             box.inset(width * 0.15f, height * 0.15f)
             canvas.drawBitmap(bmp, null, box, paint)
         }
     }
+}
+
+/** What the search can do with the typed text itself. */
+enum class SearchAction(val label: Int, val glyph: String) {
+    COPY(R.string.search_copy, "="),
+    GOOGLE(R.string.search_google, "G"),
+    YOUTUBE(R.string.search_youtube, "▶"),
+    MAPS(R.string.search_maps, "◎"),
+    STORE(R.string.search_store, "↓"),
 }

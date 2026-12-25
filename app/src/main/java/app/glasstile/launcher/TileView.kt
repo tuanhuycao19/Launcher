@@ -25,6 +25,7 @@ import kotlin.math.hypot
 /** What the tiles share: data sources and the current look. */
 class TileStyle(val backdrop: Backdrop, val apps: Apps, val live: LivePainter, val widgets: Widgets) {
     var hidden: Set<String> = emptySet()
+    var lunar = true
     var accent = Color.BLUE
     var opacity = 30
     var corner = 0f
@@ -34,6 +35,7 @@ class TileStyle(val backdrop: Backdrop, val apps: Apps, val live: LivePainter, v
     fun read(prefs: Prefs, density: Float) {
         accent = if (prefs.autoAccent) backdrop.accent ?: prefs.accent else prefs.accent
         hidden = prefs.hidden.keys
+        lunar = prefs.lunar
         opacity = prefs.opacity
         corner = prefs.corner * density
     }
@@ -102,7 +104,7 @@ class TileView(context: Context, private val style: TileStyle, tile: Tile) : Fra
         }
         if (now == null || !canPeek()) resetPeek()
         contentDescription = listOfNotNull(
-            a?.label ?: tile.label, now?.count?.toString(), now?.title,
+            a?.label ?: tile.label, style.live.countdownText(tile), now?.count?.toString(), now?.title,
         ).joinToString(", ")
         invalidate()
     }
@@ -329,10 +331,15 @@ class TileView(context: Context, private val style: TileStyle, tile: Tile) : Fra
                     .replaceFirstChar { it.titlecase(locale) }
                 fit(date, h * if (wide) 0.14f else 0.13f, w - 2 * pad)
                 canvas.drawText(date, pad, h * 0.70f, big)
-                if (style.batteryPercent >= 0) {
-                    val res = if (style.charging) R.string.charging else R.string.battery
-                    drawLabelAt(canvas, context.getString(res, style.batteryPercent), pad, h - 11 * dp, w - 2 * pad)
+                val battery = if (style.batteryPercent < 0) null else {
+                    context.getString(if (style.charging) R.string.charging else R.string.battery, style.batteryPercent)
                 }
+                val lunar = if (!style.lunar) null else LunarDate.today().let {
+                    val day = context.getString(R.string.lunar_short, it.day, it.month)
+                    if (wide) "$day ${it.yearName}" else day
+                }
+                val line = listOfNotNull(lunar, battery).joinToString("  ·  ")
+                drawLabelAt(canvas, line, pad, h - 11 * dp, w - 2 * pad)
             }
         }
     }

@@ -14,8 +14,14 @@ import android.provider.AlarmClock
 import android.provider.CalendarContract
 import android.provider.Settings
 import android.text.InputType
+import android.view.Gravity
 import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.NumberPicker
+import android.widget.ScrollView
+import android.widget.TextView
 import android.widget.Toast
+import java.time.LocalDate
 
 /** Adding, tapping and configuring the tiles that are not apps. */
 class SpecialTiles(
@@ -25,6 +31,7 @@ class SpecialTiles(
     private val widgets: Widgets,
     private val pinnedKeys: () -> Set<String>,
     private val pin: (Tile) -> Unit,
+    private val update: (TileView, Tile) -> Unit,
 ) {
     private var pendingWidget = 0
 
@@ -46,9 +53,10 @@ class SpecialTiles(
             Tile(Tile.MUSIC, str(R.string.music), TileSize.WIDE)
                 .takeIf { activity.resources.getBoolean(R.bool.live_tiles) },
         ).filter { it.key !in pinned }
-        val names = choices.map { it.label } + str(R.string.widget)
+        val names = choices.map { it.label } + str(R.string.countdown) + str(R.string.widget)
         AlertDialog.Builder(activity).setTitle(R.string.add_tile).setItems(names.toTypedArray()) { _, i ->
-            if (i == choices.size) return@setItems pickWidget()
+            if (i == choices.size) return@setItems askCountdown(null)
+            if (i > choices.size) return@setItems pickWidget()
             pin(choices[i])
             when (choices[i].key) {
                 Tile.CALENDAR -> if (!live.canReadCalendar) askCalendar()
@@ -77,6 +85,7 @@ class SpecialTiles(
             v.tile.key == Tile.PHOTOS ->
                 if (live.photo == null) pickPhotos() else open(main(Intent.CATEGORY_APP_GALLERY))
             v.tile.key == Tile.MUSIC -> tapMusic(v)
+            v.tile.isCountdown -> askCountdown(v)
             v.tile.widgetId != null -> Unit // The widget handles its own touches.
             else -> return false
         }
@@ -177,6 +186,83 @@ class SpecialTiles(
     @Suppress("DEPRECATION")
     private fun startForResult(i: Intent, code: Int) {
         if (runCatching { activity.startActivityForResult(i, code) }.isFailure) toast(R.string.cannot_open)
+    }
+
+    // ---- Countdown ----------------------------------------------------------------------------
+
+    /** Makes a countdown, or changes the one in [v]. */
+    private fun askCountdown(v: TileView?) {
+        val kinds = listOf(R.string.countdown_tet, R.string.countdown_once, R.string.countdown_yearly, R.string.countdown_lunar)
+        AlertDialog.Builder(activity).setTitle(R.string.countdown).setItems(kinds.map(::str).toTypedArray()) { _, i ->
+            if (i == 0) saveCountdown(v, str(R.string.countdown_tet), Countdown.Lunar(1, 1)) else askDate(v, i)
+        }.show()
+    }
+
+    private fun saveCountdown(v: TileView?, name: String, date: Countdown) {
+        if (v == null) pin(Tile.countdown(name, date)) else update(v, v.tile.copy(label = name, data = date.encode()))
+    }
+
+    /** [kind]: 1 once, 2 every solar year, 3 every lunar year. */
+    private fun askDate(v: TileView?, kind: Int) {
+        val dp = activity.resources.displayMetrics.density
+        val today = LocalDate.now()
+        val old = Countdown.decode(v?.tile?.data)
+        val start: Triple<Int, Int, Int> = when {
+            kind == 1 && old is Countdown.Once -> Triple(old.date.dayOfMonth, old.date.monthValue, old.date.year)
+            kind == 2 && old is Countdown.Yearly -> Triple(old.day, old.month, 0)
+            kind == 3 && old is Countdown.Lunar -> Triple(old.day, old.month, 0)
+            kind == 3 -> LunarDate.today().let { Triple(it.day, it.month, 0) }
+            else -> Triple(today.dayOfMonth, today.monthValue, today.year)
+        }
+        fun picker(label: Int, range: IntRange, at: Int) = NumberPicker(activity).apply {
+            minValue = range.first
+            maxValue = range.last
+            value = at
+            contentDescription = str(label)
+        }
+        val day = picker(R.string.day, 1..if (kind == 3) 30 else 31, start.first)
+        val month = picker(R.string.month, 1..12, start.second)
+        val year = if (kind == 1) picker(R.string.year, today.year - 100..today.year + 100, start.third) else null
+        val name = EditText(activity).apply {
+            setHint(R.string.countdown_name)
+            isSingleLine = true
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            v?.let { setText(it.tile.label) }
+        }
+        val pickers = LinearLayout(activity).apply { gravity = Gravity.CENTER }
+        for ((label, p) in listOf(R.string.day to day, R.string.month to month, R.string.year to year)) {
+            if (p == null) continue
+            pickers.addView(
+                LinearLayout(activity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    addView(TextView(activity).apply { setText(label); gravity = Gravity.CENTER })
+                    addView(p)
+                },
+                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f),
+            )
+        }
+        val form = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            val pad = (20 * dp).toInt()
+            setPadding(pad, pad / 2, pad, 0)
+            addView(name)
+            addView(pickers)
+        }
+        AlertDialog.Builder(activity)
+            .setTitle(listOf(0, R.string.countdown_once, R.string.countdown_yearly, R.string.countdown_lunar)[kind])
+            .setView(ScrollView(activity).apply { addView(form) })
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                pickers.clearFocus() // Takes over a number typed by hand.
+                val date = when (kind) {
+                    1 -> runCatching { Countdown.Once(LocalDate.of(year!!.value, month.value, day.value)) }.getOrNull()
+                    2 -> Countdown.Yearly(day.value, month.value)
+                    else -> Countdown.Lunar(day.value, month.value)
+                }
+                // Reading it back rejects days such as 31 April.
+                if (Countdown.decode(date?.encode()) == null) return@setPositiveButton toast(R.string.date_invalid)
+                saveCountdown(v, name.text.toString().trim().ifEmpty { str(R.string.countdown) }, date!!)
+            }
+            .setNegativeButton(android.R.string.cancel, null).show()
     }
 
     // ---- Widgets ------------------------------------------------------------------------------

@@ -139,6 +139,8 @@ class Apps(private val context: Context) {
         }
     }
 
+    fun exact(key: String): AppInfo? = byKey[key]
+
     /** Finds a pinned app, following it if an update renamed its main activity. */
     fun find(key: String): AppInfo? = byKey[key] ?: run {
         val pkg = key.substringBefore('/')
@@ -222,6 +224,35 @@ class Apps(private val context: Context) {
             }
     }
 
+    /** Shortcuts of all apps, for the search. Empty until [loadAllShortcuts] has run. */
+    var allShortcuts: List<FoundShortcut> = emptyList()
+        private set
+
+    class FoundShortcut(val tile: Tile, val packageName: String, val appLabel: String, val searchText: String)
+
+    fun loadAllShortcuts(done: () -> Unit) {
+        if (worker.isShutdown || !launcherApps.hasShortcutHostPermission()) return
+        val names = list.associate { (it.packageName to it.user) to it.label }
+        worker.execute {
+            val q = LauncherApps.ShortcutQuery().setQueryFlags(
+                LauncherApps.ShortcutQuery.FLAG_MATCH_DYNAMIC or LauncherApps.ShortcutQuery.FLAG_MATCH_MANIFEST,
+            )
+            val found = launcherApps.profiles.flatMap { user ->
+                val serial = users.getSerialNumberForUser(user)
+                runCatching { launcherApps.getShortcuts(q, user) }.getOrNull().orEmpty().filter { it.isEnabled }.mapNotNull {
+                    val app = names[it.`package` to user] ?: return@mapNotNull null
+                    val label = (it.shortLabel ?: return@mapNotNull null).toString()
+                    val key = Tile.shortcutKey(ShortcutId(it.`package`, it.id, serial))
+                    FoundShortcut(Tile(key, label, TileSize.MEDIUM), it.`package`, app, AppInfo.fold("$label $app"))
+                }
+            }
+            main.post {
+                allShortcuts = found
+                done()
+            }
+        }
+    }
+
     fun launchShortcut(tile: Tile, source: View): Boolean = runCatching {
         val id = ShortcutId.parse(tile)!!
         val opts = ActivityOptions.makeScaleUpAnimation(source, 0, 0, source.width, source.height)
@@ -230,7 +261,7 @@ class Apps(private val context: Context) {
 
     /** Tells Android which shortcuts are on Start, so that they keep working. */
     fun syncPins(before: List<Tile>, after: List<Tile>) {
-        fun ids(l: List<Tile>) = l.flatten().mapNotNull(ShortcutId::parse).groupBy { it.packageName to it.userSerial }
+        fun ids(l: List<Tile>) = l.flatten().mapNotNull(ShortcutId::parse).distinct().groupBy { it.packageName to it.userSerial }
         val old = ids(before)
         val new = ids(after)
         for (k in old.keys + new.keys) {

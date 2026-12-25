@@ -158,7 +158,7 @@ class HomeScreenTest {
         find<android.widget.EditText>(a).setText("dong")
         settle(200)
         assertEquals("Đồng hồ", (list.adapter.getItem(0) as AppInfo).label)
-        assertEquals(1, list.adapter.count)
+        assertEquals(1, (0 until list.adapter.count).count { list.adapter.getItem(it) is AppInfo })
         @Suppress("DEPRECATION") a.onBackPressed()
         @Suppress("DEPRECATION") a.onBackPressed()
         assertEquals(0, pager.page)
@@ -415,7 +415,8 @@ class HomeScreenTest {
         p.tiles = listOf(
             Tile(Tile.CALENDAR, "Lịch", TileSize.WIDE), Tile(Tile.WEATHER, "Thời tiết", TileSize.MEDIUM),
             Tile(Tile.MUSIC, "Nhạc", TileSize.MEDIUM, color = 0xFFD80073.toInt()), Tile(Tile.PHOTOS, "Ảnh", TileSize.WIDE),
-            Tile(Tile.WEATHER + "x", "Thiếu", TileSize.MEDIUM, color = 0xFF60A917.toInt()),
+            Tile.countdown("Tết Nguyên Đán", Countdown.Lunar(1, 1)).copy(color = 0xFFE51400.toInt()),
+            Tile(Tile.CLOCK, "Đồng hồ", TileSize.MEDIUM),
         )
         val c = home()
         val a = c.get()
@@ -496,5 +497,88 @@ class HomeScreenTest {
         val zone = java.time.ZoneId.of("Asia/Ho_Chi_Minh")
         val utc = java.time.LocalDate.of(2026, 12, 25).atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli()
         assertEquals(utc - 7 * 3_600_000, LiveTiles.utcDayToLocal(utc, zone))
+    }
+
+    private fun texts(a: Activity) =
+        all(a.window.decorView).filterIsInstance<android.widget.TextView>().filter { it.isShown }.map { it.text.toString() }
+
+    @Test
+    fun undoBringsBackEveryStep() {
+        val a = home().get()
+        val grid = find<TileGrid>(a)
+        val before = grid.snapshot()
+        dragTo(a, longPress(a, grid.views[2]), center(grid.views[1]))
+        val withFolder = grid.snapshot()
+        assertTrue(withFolder.any { it.isFolder })
+        val v = grid.views[1]
+        val p = IntArray(2)
+        grid.getLocationInWindow(p)
+        tap(a, p[0] + v.right - 4f, p[1] + v.bottom.toFloat()) // Resize.
+        assertTrue(grid.snapshot() != withFolder)
+        shot(a, "undo")
+        fun undo() = all(a.window.decorView).first { it is android.widget.TextView && it.text == "HOÀN TÁC" }.performClick()
+        undo()
+        assertEquals(withFolder, grid.snapshot())
+        undo()
+        assertEquals(before, grid.snapshot())
+        assertEquals(before, Prefs(a).tiles)
+        assertFalse("HOÀN TÁC" in texts(a))
+    }
+
+    @Test
+    fun searchAlsoCalculatesAndLooksElsewhere() {
+        val a = home().get()
+        find<Pager>(a).show(1)
+        settle()
+        val box = find<android.widget.EditText>(a)
+        box.setText("12*3")
+        settle(200)
+        assertTrue("= 36" in texts(a))
+        box.setText("zalo")
+        settle(200)
+        shot(a, "search")
+        assertTrue(texts(a).containsAll(listOf("Zalo", "Tìm trên Google", "Tìm trên YouTube")))
+        val list = find<android.widget.ListView>(a)
+        list.performItemClick(list.getChildAt(1), 1, 1)
+        val i = shadowOf(a).nextStartedActivity
+        assertEquals("https://www.google.com/search?q=zalo", i.dataString)
+    }
+
+    @Test
+    fun mostUsedAppsLeadTheList() {
+        val zalo = "com.example.app9/.Main#0"
+        val maps = "com.example.app6/.Main#0"
+        val now = System.currentTimeMillis()
+        Prefs(context).usage = Usage(emptyMap()).opened(zalo, now).opened(zalo, now).opened(maps, now)
+        val a = home().get()
+        find<Pager>(a).show(1)
+        settle()
+        shot(a, "frequent")
+        val first = find<android.widget.ListView>(a).getChildAt(0)
+        assertEquals(listOf("Zalo", "Bản đồ"), all(first).filterIsInstance<android.widget.TextView>().map { it.text.toString() })
+        Prefs(context).frequent = false
+        assertTrue(Prefs(context).usage.top(now).isEmpty())
+    }
+
+    @Test
+    fun pinnedShortcutReachesTheRunningHomeScreen() {
+        val a = home().get()
+        val grid = find<TileGrid>(a)
+        val t = Tile(Tile.shortcutKey(ShortcutId("com.example.app2", "news", 0)), "Báo", TileSize.MEDIUM)
+        HomeActivity.addTile!!(t)
+        HomeActivity.addTile!!(t)
+        assertEquals(t, grid.snapshot().last())
+        assertEquals(1, Prefs(a).tiles!!.count { it.key == t.key })
+        // Without a request from the system the dialog closes at once.
+        assertTrue(Robolectric.buildActivity(PinActivity::class.java).setup().get().isFinishing)
+    }
+
+    @Test
+    fun usageForgetsOldHabits() {
+        val week = 7 * 24 * 3600_000L
+        var u = Usage(emptyMap())
+        repeat(5) { u = u.opened("old", 0) }
+        repeat(2) { u = u.opened("new", 3 * week) }
+        assertEquals(listOf("new", "old"), Usage.decode(u.encode()).top(3 * week))
     }
 }

@@ -11,6 +11,10 @@ Android launcher (9.0+) theo phong cách Windows Phone, với các ô vuông tro
 - **Ô tích hợp**: đồng hồ, lịch, thời tiết, ảnh, nhạc (chỉ bản `live`) và widget Android. Nhấn giữ chỗ trống trên Start → *Thêm ô…*
 - **Màu**: màu nhấn chung, tự lấy theo hình nền, hoặc riêng cho từng ô (nút ⋯ khi sửa ô).
 - **Ẩn ứng dụng** khỏi danh sách; hiện lại trong Cài đặt.
+- **Tìm kiếm**: ứng dụng, lối tắt trong ứng dụng, phép tính (`12*3`, `200+10%`), Google, YouTube, bản đồ, Play Store.
+- **Ứng dụng hay dùng** ở đầu danh sách; số liệu chỉ lưu trong máy.
+- **Đếm ngược** theo ngày dương hoặc âm lịch; ngày âm trên ô đồng hồ và ô lịch.
+- **Hoàn tác** trong vài giây sau khi sửa ô.
 - **Sao lưu**: lưu và khôi phục bố cục, cài đặt, ảnh nền bằng một file JSON.
 - **Cài đặt**: nhấn giữ chỗ trống trên Start, hoặc nút ⋯ ở danh sách ứng dụng.
 

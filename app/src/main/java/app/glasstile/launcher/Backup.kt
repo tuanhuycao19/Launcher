@@ -27,6 +27,8 @@ class Backup private constructor(private val json: JSONObject, val tiles: List<T
             prefs.city = runCatching { City.fromJson(it) }.getOrNull()
             prefs.weather = null
         }
+        prefs.lunar = s.optBoolean("lunar", prefs.lunar)
+        prefs.frequent = s.optBoolean("frequent", prefs.frequent)
         prefs.tiles = tiles
     }
 
@@ -38,6 +40,7 @@ class Backup private constructor(private val json: JSONObject, val tiles: List<T
                 .put("accent", prefs.accent).put("opacity", prefs.opacity).put("blur", prefs.blur)
                 .put("corner", prefs.corner).put("columns", prefs.columns).put("whiteIcons", prefs.whiteIcons)
                 .put("swipeSearch", prefs.swipeSearch).put("background", prefs.background.name)
+                .put("lunar", prefs.lunar).put("frequent", prefs.frequent)
                 .put("autoAccent", prefs.autoAccent).put("hidden", JSONObject(prefs.hidden))
                 .put("city", prefs.city?.toJson())
             // Android ties widgets to this installation, so they cannot be carried over.

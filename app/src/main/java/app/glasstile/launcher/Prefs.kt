@@ -54,6 +54,23 @@ class Prefs(context: Context) {
         }.getOrDefault(emptyMap())
         set(v) = store.edit().putString("hidden", JSONObject(v).toString()).apply()
 
+    /** Show the Vietnamese lunar date on the clock and calendar tiles. */
+    var lunar: Boolean
+        get() = store.getBoolean("lunar", true)
+        set(v) = store.edit().putBoolean("lunar", v).apply()
+
+    /** Show the most used apps above the list. Turning it off forgets what was counted. */
+    var frequent: Boolean
+        get() = store.getBoolean("frequent", true)
+        set(v) {
+            store.edit().putBoolean("frequent", v).apply()
+            if (!v) store.edit().remove("usage").apply()
+        }
+
+    var usage: Usage
+        get() = Usage.decode(store.getString("usage", null))
+        set(v) = store.edit().putString("usage", v.encode()).apply()
+
     var city: City?
         get() = store.getString("city", null)?.let { runCatching { City.fromJson(JSONObject(it)) }.getOrNull() }
         set(v) = store.edit().putString("city", v?.toJson()?.toString()).apply()

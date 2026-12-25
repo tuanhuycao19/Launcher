@@ -64,6 +64,7 @@ class AppListPage(context: Context, private val style: TileStyle) : FrameLayout(
         setPadding(px(12), 0, px(12), 0)
         setBackgroundColor(0x33FFFFFF)
     }
+    private val letterBar = LetterBar(context, style)
     private val column = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
         isFocusableInTouchMode = true // Keeps the search box from taking focus by itself.
@@ -99,7 +100,15 @@ class AppListPage(context: Context, private val style: TileStyle) : FrameLayout(
                 setMargins(px(16), px(10), px(4), px(6))
             },
         )
-        column.addView(list, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        val body = FrameLayout(context).apply {
+            addView(list)
+            addView(letterBar)
+        }
+        letterBar.onLetter = { c ->
+            hideKeyboard()
+            list.setSelection(rows.indexOf(c))
+        }
+        column.addView(body, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         addView(column)
         addView(jumpOverlay)
         jump.setOnClickListener { closeJump() }
@@ -136,13 +145,20 @@ class AppListPage(context: Context, private val style: TileStyle) : FrameLayout(
                 if (state == AbsListView.OnScrollListener.SCROLL_STATE_TOUCH_SCROLL) hideKeyboard()
             }
 
-            override fun onScroll(view: AbsListView?, first: Int, visible: Int, total: Int) = Unit
+            override fun onScroll(view: AbsListView?, first: Int, visible: Int, total: Int) {
+                letterBar.current = when (val r = rows.getOrNull(first)) {
+                    is Char -> r
+                    is AppInfo -> r.letter
+                    else -> null
+                }
+            }
         })
     }
 
     fun setInsets(top: Int, bottom: Int) {
         column.setPadding(0, top, 0, 0)
         list.setPadding(0, 0, 0, bottom + px(12))
+        letterBar.setPadding(0, 0, 0, bottom)
         jumpOverlay.setPadding(0, top, 0, bottom)
     }
 
@@ -181,6 +197,8 @@ class AppListPage(context: Context, private val style: TileStyle) : FrameLayout(
                 rows += Extra(context.getString(a.label), typed, a.glyph, null) { onSearchAction(a, typed) }
             }
         }
+        letterBar.letters = rows.filterIsInstance<Char>() // None while searching.
+        letterBar.visibility = if (letterBar.letters.isEmpty()) GONE else VISIBLE
         rowAdapter.notifyDataSetChanged()
     }
 
@@ -313,7 +331,7 @@ class AppListPage(context: Context, private val style: TileStyle) : FrameLayout(
             setTextColor(Color.WHITE)
             isSingleLine = true
             ellipsize = android.text.TextUtils.TruncateAt.END
-            setPadding(px(14), 0, px(16), 0)
+            setPadding(px(14), 0, px(34), 0)
         }
 
         init {

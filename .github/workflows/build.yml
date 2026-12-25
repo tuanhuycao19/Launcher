@@ -18,11 +18,17 @@ jobs:
           distribution: temurin
           java-version: 17
           cache: gradle
-      # Maven Central sometimes refuses GitHub's runners for a moment. Only the downloads are retried.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ hashFiles('app/build.gradle.kts') }}
+          restore-keys: robolectric-
+      # Maven Central sometimes refuses GitHub's runners for a moment, so downloads are retried.
+      # One trivial test pulls in everything the tests need; the next step runs all of them, once.
       - name: Fetch dependencies
         run: |
           for try in 1 2 3; do
-            ./gradlew compileStandardDebugUnitTestKotlin --console=plain && exit 0
+            ./gradlew testStandardDebugUnitTest --tests '*weatherAnswersAreRead' --console=plain && exit 0
             sleep $((try * 20))
           done
           exit 1

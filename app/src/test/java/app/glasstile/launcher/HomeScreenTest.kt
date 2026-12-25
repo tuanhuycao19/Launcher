@@ -614,4 +614,35 @@ class HomeScreenTest {
         settle()
         shot(a, "switches_medium")
     }
+
+    @Test
+    fun slidingOverTheLettersScrollsTheList() {
+        val a = home().get()
+        val pager = find<Pager>(a)
+        pager.show(1)
+        settle()
+        val list = find<android.widget.ListView>(a)
+        val bar = find<LetterBar>(a)
+        assertEquals(listOf('A', 'B', 'C', 'D', 'L', 'M', 'N', 'T', 'Y', 'Z'), bar.letters)
+        val p = IntArray(2)
+        bar.getLocationInWindow(p)
+        val x = p[0] + bar.width - 20f
+        fun y(c: Char) = p[1] + bar.centerOf(c)
+        touch(a, MotionEvent.ACTION_DOWN, x, y('A'))
+        // Slides down while drifting far to the side: the page must not turn.
+        for (i in 1..10) touch(a, MotionEvent.ACTION_MOVE, x - i * 30, y('A') + (y('D') - y('A')) * i / 10)
+        settle(200)
+        shot(a, "letters")
+        assertEquals('D', list.adapter.getItem(list.firstVisiblePosition))
+        touch(a, MotionEvent.ACTION_UP, x - 300, y('D'))
+        settle(200)
+        assertEquals(1, pager.page)
+        // Touches beside the strip still reach the apps.
+        val row = list.getChildAt(1)
+        center(row).let { tap(a, it.first, it.second) }
+        assertTrue(find<android.widget.EditText>(a).text.isEmpty())
+        find<android.widget.EditText>(a).setText("a")
+        settle(200)
+        assertEquals(View.GONE, bar.visibility)
+    }
 }

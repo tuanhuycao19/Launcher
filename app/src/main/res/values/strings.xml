@@ -133,4 +133,6 @@
     <string name="off">Tắt</string>
     <string name="switch_failed">Không thực hiện được. Có thể camera đang được dùng.</string>
     <string name="app_grid">Hiện danh sách ứng dụng dạng lưới</string>
+    <string name="start_button">Nút Start</string>
+    <string name="start_bar_show">Hiện nút Start ở cạnh dưới</string>
 </resources>

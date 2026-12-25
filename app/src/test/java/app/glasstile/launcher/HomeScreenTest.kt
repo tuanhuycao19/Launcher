@@ -680,4 +680,54 @@ class HomeScreenTest {
         settle()
         assertTrue((0 until list.adapter.count).any { list.adapter.getItem(it) == 'A' })
     }
+
+    @Test
+    fun startButtonGoesHomeAndOpensTheList() {
+        val c = home()
+        val a = c.get()
+        val pager = find<Pager>(a)
+        val grid = find<TileGrid>(a)
+        val scroll = find<StartScroll>(a)
+        val bar = find<StartBar>(a)
+        shot(a, "start_bar")
+        val (x, _) = center(bar)
+        val y = bar.top + 26 * a.resources.displayMetrics.density
+        fun press() = tap(a, x, y)
+        press()
+        assertEquals(1, pager.page)
+        shot(a, "start_bar_list")
+        press()
+        assertEquals(0, pager.page)
+        // Scrolled down, it first goes back to the top.
+        scroll.scrollTo(0, 300)
+        assertTrue(scroll.scrollY > 0)
+        press()
+        settle()
+        shot(a, "start_bar_scrolled") // Smooth scrolling moves on when drawn.
+        assertEquals(0, pager.page)
+        assertEquals(0, scroll.scrollY)
+        // While editing it ends that. The rest of the bar shields the tiles under it.
+        val at = longPress(a, grid.views[1])
+        touch(a, MotionEvent.ACTION_UP, at.first, at.second)
+        assertTrue(grid.editing)
+        press()
+        assertFalse(grid.editing)
+        val launched = ArrayList<String>()
+        grid.onLaunch = { launched += it.tile.label }
+        tap(a, 100f, y)
+        assertTrue(launched.isEmpty())
+        // The last tile can be scrolled clear of the bar.
+        scroll.scrollTo(0, 100_000)
+        val last = grid.views.maxByOrNull { it.bottom }!!
+        val p = IntArray(2)
+        last.getLocationInWindow(p)
+        assertTrue(p[1] + last.height <= bar.top)
+
+        c.pause().stop()
+        Prefs(context).startBar = false
+        c.start().resume()
+        settle()
+        assertEquals(View.GONE, bar.visibility)
+        assertEquals(0, scroll.paddingBottom)
+    }
 }

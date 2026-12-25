@@ -7,6 +7,7 @@ import android.graphics.drawable.GradientDrawable
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 
@@ -36,19 +37,38 @@ class UndoBar(context: Context, private val onUndo: (List<Tile>) -> Unit, privat
         setPadding((16 * dp).toInt(), 0, (16 * dp).toInt(), 0)
         setOnClickListener { undo() }
     }
+    private val middle = View(context)
+    private val right = FrameLayout(context)
     private val timeout = Runnable { close() }
 
     init {
         gravity = Gravity.CENTER_VERTICAL
         visibility = GONE
-        background = GradientDrawable().apply {
-            setColor(0xF7202024.toInt())
-            setStroke((1 * dp).toInt(), 0x40FFFFFF)
-        }
         elevation = 8 * dp
-        isClickable = true
         addView(message, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
-        addView(button, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT))
+        addView(middle, LayoutParams((StartBar.BUTTON_WIDTH * dp).toInt(), 1))
+        addView(right, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
+        right.addView(button, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.MATCH_PARENT, Gravity.END))
+    }
+
+    /**
+     * Inside the Start bar the message and the button sit on either side of the Start button, so
+     * that no tile is covered. Otherwise this is a panel of its own.
+     */
+    var insideStartBar = false
+        set(v) {
+            field = v
+            middle.visibility = if (v) INVISIBLE else GONE
+            right.layoutParams = if (v) LayoutParams(0, LayoutParams.MATCH_PARENT, 1f) else LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT)
+            isClickable = !v // Lets touches through to the Start button.
+            background = if (v) null else GradientDrawable().apply {
+                setColor(0xF7202024.toInt())
+                setStroke((1 * dp).toInt(), 0x40FFFFFF)
+            }
+        }
+
+    init {
+        insideStartBar = false // Applies the look; needs the property above.
     }
 
     fun offer(before: List<Tile>, text: String) {

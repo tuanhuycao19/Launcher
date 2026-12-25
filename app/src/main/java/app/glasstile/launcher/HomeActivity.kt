@@ -40,6 +40,11 @@ class HomeActivity : Activity(), Apps.Listener {
     private lateinit var listPage: AppListPage
     private lateinit var pager: Pager
     private lateinit var undoBar: UndoBar
+    private lateinit var startBar: StartBar
+    private lateinit var footer: View
+    private var insetTop = 0
+    private var insetBottom = 0
+    private var keyboard = false
     private var keptTiles: List<Tile> = emptyList()
     private var progress = 0f
     private var resumed = false
@@ -50,6 +55,7 @@ class HomeActivity : Activity(), Apps.Listener {
     private val onBackdrop: () -> Unit = {
         style.read(prefs, dp)
         backdropView.invalidate()
+        startBar.invalidate()
         grid.invalidateTiles()
         listPage.refreshIcons()
     }
@@ -124,7 +130,7 @@ class HomeActivity : Activity(), Apps.Listener {
             onEditModeChanged = { pager.locked = it }
             onEmptyLongPress = ::showStartMenu
         }
-        val footer = TextView(this).apply {
+        footer = TextView(this).apply {
             text = "→"
             textSize = 26f
             gravity = Gravity.CENTER
@@ -168,6 +174,7 @@ class HomeActivity : Activity(), Apps.Listener {
         pager = Pager(this, start, listPage).apply {
             onScroll = {
                 progress = it
+                startBar.progress = it
                 backdropView.invalidate()
                 grid.invalidateTiles()
             }
@@ -177,25 +184,57 @@ class HomeActivity : Activity(), Apps.Listener {
             grid.setTiles(tiles)
             save(tiles)
         }, onClosed = ::keepOnlyUsed)
-        val barSpace = (12 * dp).toInt()
+        startBar = StartBar(this, style).apply {
+            onStart = ::pressStart
+            onMenu = ::showStartMenu
+        }
         val root = FrameLayout(this).apply {
             addView(backdropView)
             addView(pager)
+            addView(startBar, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, 0, Gravity.BOTTOM))
             addView(
                 undoBar,
-                FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, (52 * dp).toInt(), Gravity.BOTTOM)
-                    .apply { setMargins(barSpace, 0, barSpace, barSpace) },
+                FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, (52 * dp).toInt(), Gravity.BOTTOM),
             )
             setOnApplyWindowInsetsListener { _, insets ->
                 val (top, bottom) = verticalInsets(insets)
-                start.setPadding(0, top + (6 * dp).toInt(), 0, bottom)
-                listPage.setInsets(top, bottom)
-                (undoBar.layoutParams as FrameLayout.LayoutParams).bottomMargin = bottom + barSpace
-                undoBar.requestLayout()
+                insetTop = top
+                insetBottom = bottom
+                keyboard = if (Build.VERSION.SDK_INT >= 30) insets.isVisible(WindowInsets.Type.ime()) else bottom > 160 * dp
+                applyInsets()
                 insets
             }
         }
         setContentView(root)
+        applyInsets()
+    }
+
+    /** Fits the pages between the system bars and, if it is on, the Start bar. */
+    private fun applyInsets() {
+        // The bar would only be in the way on top of the keyboard.
+        val bar = if (prefs.startBar && !keyboard) (StartBar.HEIGHT * dp).toInt() else 0
+        startBar.visibility = if (bar > 0) View.VISIBLE else View.GONE
+        startBar.layoutParams = startBar.layoutParams.apply { height = bar + insetBottom }
+        // With the bar there is always a way to the list, so the arrow can go.
+        footer.visibility = if (prefs.startBar) View.GONE else View.VISIBLE
+        val bottom = insetBottom + bar
+        start.setPadding(0, insetTop + (6 * dp).toInt(), 0, bottom)
+        listPage.setInsets(insetTop, bottom)
+        val space = (12 * dp).toInt()
+        undoBar.layoutParams = (undoBar.layoutParams as FrameLayout.LayoutParams)
+            .apply { if (bar > 0) setMargins(0, 0, 0, insetBottom) else setMargins(space, 0, space, bottom + space) }
+        undoBar.insideStartBar = bar > 0
+    }
+
+    /** The Start button leads home from anywhere; on an untouched Start it opens the app list. */
+    private fun pressStart() {
+        when {
+            pager.page == 1 -> pager.show(0)
+            grid.editing -> grid.exitEdit()
+            grid.folderOpen -> grid.closeFolder()
+            start.scrollY > 0 -> start.smoothScrollTo(0, 0)
+            else -> pager.show(1)
+        }
     }
 
     private inner class BackdropView(context: Context) : View(context) {
@@ -217,6 +256,8 @@ class HomeActivity : Activity(), Apps.Listener {
         )
         // Settings may have changed while we were away.
         style.read(prefs, dp)
+        startBar.invalidate()
+        applyInsets()
         grid.columns = prefs.columns
         apps.whiteIcons = prefs.whiteIcons
         backdrop.update(prefs)

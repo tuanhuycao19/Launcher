@@ -59,6 +59,11 @@ class Prefs(context: Context) {
         get() = store.getBoolean("lunar", true)
         set(v) = store.edit().putBoolean("lunar", v).apply()
 
+    /** Show the bar with the Start button. */
+    var startBar: Boolean
+        get() = store.getBoolean("startBar", true)
+        set(v) = store.edit().putBoolean("startBar", v).apply()
+
     /** Show the app list as a grid instead of one app per line. */
     var appGrid: Boolean
         get() = store.getBoolean("appGrid", false)

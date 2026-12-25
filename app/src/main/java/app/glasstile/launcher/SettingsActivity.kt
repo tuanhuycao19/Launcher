@@ -27,7 +27,7 @@ class SettingsActivity : Activity() {
     private lateinit var column: LinearLayout
     private lateinit var preview: Preview
     private lateinit var defaultButton: TextView
-    private lateinit var notifButton: TextView
+    private var notifButton: TextView? = null
     private val light = Typeface.create("sans-serif-light", Typeface.NORMAL)
     private val onBackdrop: () -> Unit = { preview.invalidate() }
 
@@ -78,7 +78,7 @@ class SettingsActivity : Activity() {
     override fun onResume() {
         super.onResume()
         defaultButton.setText(if (isDefaultHome()) R.string.is_default else R.string.set_default)
-        notifButton.setText(
+        notifButton?.setText(
             if (NotificationTiles.isEnabled(this)) R.string.notif_access_on else R.string.notif_access,
         )
     }
@@ -109,8 +109,10 @@ class SettingsActivity : Activity() {
 
         header(R.string.system)
         defaultButton = button(R.string.set_default) { requestHomeRole() }
-        notifButton = button(R.string.notif_access) {
-            startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+        if (resources.getBoolean(R.bool.live_tiles)) {
+            notifButton = button(R.string.notif_access) {
+                startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+            }
         }
     }
 

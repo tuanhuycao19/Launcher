@@ -13,8 +13,16 @@ android {
         applicationId = "app.glasstile.launcher"
         minSdk = 28
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
+    }
+
+    // Play Protect refuses to install sideloaded apps that declare a notification listener, so only
+    // "live" has it. "live" has to be installed with adb.
+    flavorDimensions += "tiles"
+    productFlavors {
+        create("standard") { dimension = "tiles" }
+        create("live") { dimension = "tiles" }
     }
 
     // Personal sideload key, deliberately not secret (same idea as Android's debug.keystore).

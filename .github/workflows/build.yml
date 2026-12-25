@@ -19,13 +19,20 @@ jobs:
           java-version: 17
           cache: gradle
       - name: Test and build
-        run: ./gradlew testDebugUnitTest assembleRelease --console=plain
-      - name: Name the APK
-        run: cp app/build/outputs/apk/release/app-release.apk GlassTiles.apk
+        run: ./gradlew testStandardDebugUnitTest assembleRelease --console=plain
+      - name: Name the APKs
+        run: |
+          cp app/build/outputs/apk/standard/release/app-standard-release.apk GlassTiles.apk
+          cp app/build/outputs/apk/live/release/app-live-release.apk GlassTiles-live-adb.apk
       - uses: actions/upload-artifact@v4
         with:
           name: GlassTiles-apk
           path: GlassTiles.apk
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GlassTiles-live-adb
+          path: GlassTiles-live-adb.apk
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: always()

@@ -352,7 +352,7 @@ class HomeScreenTest {
         val popup = shadowOf(RuntimeEnvironment.getApplication()).latestPopupWindow
         assertTrue(popup.isShowing)
         val texts = all(popup.contentView).filterIsInstance<android.widget.TextView>().map { it.text.toString() }
-        assertEquals(listOf("Thông tin ứng dụng", "Gỡ cài đặt"), texts) // Already pinned.
+        assertEquals(listOf("Màu ô", "Thông tin ứng dụng", "Gỡ cài đặt"), texts) // Already pinned.
     }
 
     @Test
@@ -394,5 +394,107 @@ class HomeScreenTest {
         val t = { k: String -> Tile(k, k, TileSize.SMALL) }
         val tiles = listOf(t("a"), Tile.folder("f", TileSize.MEDIUM, listOf(t("b"), t("c"))), t("d"))
         assertEquals(listOf(t("a"), t("c"), t("d")), tiles.prune { it.key == "b" })
+    }
+
+    private fun <T> field(o: Any, name: String): T {
+        @Suppress("UNCHECKED_CAST")
+        return o.javaClass.getDeclaredField(name).apply { isAccessible = true }.get(o) as T
+    }
+
+    private fun photo(color: Int) = Bitmap.createBitmap(300, 200, Bitmap.Config.ARGB_8888).apply {
+        Canvas(this).drawColor(color)
+        Canvas(this).drawCircle(150f, 100f, 70f, android.graphics.Paint().apply { this.color = 0xFFFFE08A.toInt() })
+    }
+
+    @Test
+    fun liveTilesDrawTheirData() {
+        shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(android.Manifest.permission.READ_CALENDAR)
+        val p = Prefs(context)
+        p.city = City("Hà Nội", "Việt Nam", 21.03, 105.85)
+        p.weather = Weather(24, 61, true, 27, 19, System.currentTimeMillis())
+        p.tiles = listOf(
+            Tile(Tile.CALENDAR, "Lịch", TileSize.WIDE), Tile(Tile.WEATHER, "Thời tiết", TileSize.MEDIUM),
+            Tile(Tile.MUSIC, "Nhạc", TileSize.MEDIUM, color = 0xFFD80073.toInt()), Tile(Tile.PHOTOS, "Ảnh", TileSize.WIDE),
+            Tile(Tile.WEATHER + "x", "Thiếu", TileSize.MEDIUM, color = 0xFF60A917.toInt()),
+        )
+        val c = home()
+        val a = c.get()
+        val live = field<LiveTiles>(a, "live")
+        val now = System.currentTimeMillis()
+        live.events = listOf(
+            CalendarEvent(1, "Họp nhóm thiết kế", now + 3_600_000, now + 7_200_000, false),
+            CalendarEvent(2, "Sinh nhật mẹ", now + 30 * 3_600_000, now + 40 * 3_600_000, true),
+        )
+        live.music = Music("Bài hát mẫu", "Ca sĩ mẫu", photo(0xFF7A3FA0.toInt()), true, null)
+        live.showPhoto(photo(0xFF2F7F9F.toInt()))
+        settle()
+        shot(a, "live_tiles")
+    }
+
+    @Test
+    fun widgetTileTakesTapsAndStillDragsOnLongPress() {
+        Prefs(context).tiles = listOf(
+            Tile(Tile.widgetKey(5), "W", TileSize.WIDE), Tile(Tile.CLOCK, "C", TileSize.WIDE),
+        )
+        val c = Robolectric.buildActivity(HomeActivity::class.java).create()
+        val a = c.get()
+        var taps = 0
+        field<Widgets>(a, "widgets").createView = { android.widget.Button(a).apply { setOnClickListener { taps++ } } }
+        val grid = find<TileGrid>(a)
+        grid.setTiles(Prefs(a).tiles!!)
+        c.start().resume().visible()
+        settle()
+        val v = grid.views[0]
+        assertEquals(1, v.childCount)
+        center(v).let { tap(a, it.first, it.second) }
+        assertEquals(1, taps)
+        val at = longPress(a, v)
+        assertTrue(grid.editing)
+        dragTo(a, at, at.first to at.second + 700)
+        assertEquals(1, taps)
+        assertEquals(listOf("C", "W"), grid.snapshot().map { it.label })
+        // Widgets grow to LARGE and are left out of backups.
+        assertEquals(TileSize.LARGE, v.tile.nextSize())
+        assertEquals(listOf("C"), Backup.parse(Backup.create(a, Prefs(a)))!!.tiles.map { it.label })
+    }
+
+    @Test
+    fun hiddenAppsLeaveTheListAndSearch() {
+        Prefs(context).hidden = mapOf("com.example.app9/.Main#0" to "Zalo")
+        val a = home().get()
+        val list = find<android.widget.ListView>(a)
+        fun labels() = (0 until list.adapter.count).map { list.adapter.getItem(it) }.filterIsInstance<AppInfo>().map { it.label }
+        assertEquals(names.size - 1, labels().size)
+        find<android.widget.EditText>(a).setText("zalo")
+        assertTrue(labels().isEmpty())
+    }
+
+    @Test
+    fun accentFollowsThePicture() {
+        fun hue(c: Int) = FloatArray(3).also { android.graphics.Color.colorToHSV(c, it) }[0]
+        assertEquals(120f, hue(Colors.fromPicture(photo(0xFF208020.toInt()))), 12f)
+        assertEquals(0xFF647687.toInt(), Colors.fromPicture(Bitmap.createBitmap(50, 50, Bitmap.Config.ARGB_8888).apply { eraseColor(0xFF888888.toInt()) }))
+        Prefs(context).autoAccent = true
+        val a = home().get()
+        assertEquals(Backdrop.get(a).accent, field<TileStyle>(a, "style").accent)
+        shot(a, "auto_accent")
+    }
+
+    @Test
+    fun weatherAnswersAreRead() {
+        val w = WeatherApi.parseWeather(
+            """{"current":{"time":"2026-12-25T18:00","interval":900,"temperature_2m":18.6,"weather_code":3,"is_day":0},
+               "daily":{"time":["2026-12-25"],"temperature_2m_max":[22.4],"temperature_2m_min":[15.5]}}""", 7,
+        )
+        assertEquals(Weather(19, 3, false, 22, 16, 7), w)
+        assertEquals(w, Weather.fromJson(w.toJson()))
+        assertTrue(WeatherApi.parseCities("""{"generationtime_ms":0.5}""").isEmpty())
+    }
+
+    @Test
+    fun allDayEventsKeepTheirLocalDate() {
+        val zone = java.time.ZoneId.of("Asia/Ho_Chi_Minh")
+        val utc = java.time.LocalDate.of(2026, 12, 25).atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli()
+        assertEquals(utc - 7 * 3_600_000, LiveTiles.utcDayToLocal(utc, zone))
     }
 }

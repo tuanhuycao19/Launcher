@@ -111,6 +111,12 @@ class TileGrid(context: Context, private val style: TileStyle) : ViewGroup(conte
 
     fun refresh() = all.forEach { it.refresh() }
 
+    /** Replaces what a tile shows, wherever it is. */
+    fun update(v: TileView, tile: Tile) {
+        v.tile = tile
+        commit()
+    }
+
     fun hasTileAt(x: Float, y: Float) = tileAt(x, y) != null || band.contains(x.toInt(), y.toInt())
 
     fun setTiles(tiles: List<Tile>) {
@@ -588,7 +594,7 @@ class TileGrid(context: Context, private val style: TileStyle) : ViewGroup(conte
                 if (views.isEmpty()) exitEdit() else invalidate()
             }
             pressedButton == RESIZE && s != null -> {
-                s.tile = s.tile.copy(size = s.tile.size.next())
+                s.tile = s.tile.copy(size = s.tile.nextSize())
                 commit()
             }
             pressedButton == MENU && s != null -> onMenu(s)
@@ -605,7 +611,6 @@ class TileGrid(context: Context, private val style: TileStyle) : ViewGroup(conte
         val s = selected ?: return null
         val r = BUTTON * dp
         if (which == MENU) {
-            if (s.app == null) return null // Shortcuts, folders and the clock have no menu.
             return (s.left + s.translationX).coerceAtLeast(r + 1) to s.top + s.translationY + s.height
         }
         val right = s.left + s.translationX + s.width
@@ -653,10 +658,14 @@ class TileGrid(context: Context, private val style: TileStyle) : ViewGroup(conte
             canvas.save()
             canvas.translate(x, y)
             canvas.rotate(
-                when (selected!!.tile.size) {
-                    TileSize.SMALL -> 0f
-                    TileSize.MEDIUM -> 225f
-                    TileSize.WIDE -> 180f
+                selected!!.tile.let {
+                    val next = it.nextSize()
+                    when {
+                        next.w > it.size.w -> 0f
+                        next.h > it.size.h -> 90f
+                        next.h == it.size.h -> 180f
+                        else -> 225f
+                    }
                 },
             )
             canvas.drawLine(-k * 1.2f, 0f, k * 1.2f, 0f, ink)

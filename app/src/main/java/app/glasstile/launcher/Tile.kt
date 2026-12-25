@@ -3,21 +3,53 @@ package app.glasstile.launcher
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** One tile: an app ([AppInfo.key]), an app shortcut, a folder of tiles, or the clock. */
-data class Tile(val key: String, val label: String, val size: TileSize, val children: List<Tile> = emptyList()) {
+/**
+ * One tile: an app ([AppInfo.key]), an app shortcut, a folder of tiles, an Android widget, or one
+ * of the built-in live tiles. [color] overrides the common accent.
+ */
+data class Tile(
+    val key: String,
+    val label: String,
+    val size: TileSize,
+    val children: List<Tile> = emptyList(),
+    val color: Int? = null,
+) {
     val isFolder get() = key.startsWith(FOLDER)
     val isShortcut get() = key.startsWith(SHORTCUT)
 
     /** Folders hold apps and shortcuts only. */
-    val canJoinFolder get() = !isFolder && key != CLOCK
+    val canJoinFolder get() = !isFolder && !isBuiltIn && widgetId == null
+
+    /** Drawn by the launcher itself. */
+    val isBuiltIn get() = key in BUILT_IN
+    val widgetId: Int? get() = if (key.startsWith(WIDGET)) key.substringAfter(':').toIntOrNull() else null
+
+    /** What the resize button does. Tiles with much to show also come in LARGE. */
+    fun nextSize(): TileSize = when {
+        widgetId != null -> when (size) {
+            TileSize.MEDIUM -> TileSize.WIDE
+            TileSize.WIDE -> TileSize.LARGE
+            else -> TileSize.MEDIUM
+        }
+        size == TileSize.WIDE && (key == CALENDAR || key == PHOTOS) -> TileSize.LARGE
+        else -> size.next()
+    }
 
     companion object {
         const val CLOCK = "clock"
+        const val CALENDAR = "calendar"
+        const val WEATHER = "weather"
+        const val MUSIC = "music"
+        const val PHOTOS = "photos"
+        private val BUILT_IN = setOf(CLOCK, CALENDAR, WEATHER, MUSIC, PHOTOS)
+        private const val WIDGET = "widget:"
         private const val FOLDER = "folder:"
         private const val SHORTCUT = "shortcut:"
 
         fun folder(label: String, size: TileSize, children: List<Tile>) =
             Tile(FOLDER + java.util.UUID.randomUUID(), label, size, children)
+
+        fun widgetKey(id: Int) = "$WIDGET$id"
 
         fun shortcutKey(id: ShortcutId) = "$SHORTCUT${id.packageName}/${id.id}#${id.userSerial}"
 
@@ -25,6 +57,7 @@ data class Tile(val key: String, val label: String, val size: TileSize, val chil
             tiles.forEach {
                 val o = JSONObject().put("key", it.key).put("label", it.label).put("size", it.size.name)
                 if (it.isFolder) o.put("children", encode(it.children))
+                it.color?.let { c -> o.put("color", c) }
                 put(o)
             }
         }
@@ -35,6 +68,7 @@ data class Tile(val key: String, val label: String, val size: TileSize, val chil
             Tile(
                 o.getString("key"), o.getString("label"), TileSize.valueOf(o.getString("size")),
                 o.optJSONArray("children")?.let(::decode).orEmpty(),
+                if (o.has("color")) o.getInt("color") else null,
             )
         }
     }

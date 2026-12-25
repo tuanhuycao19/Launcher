@@ -21,6 +21,12 @@ class Backup private constructor(private val json: JSONObject, val tiles: List<T
         prefs.swipeSearch = s.optBoolean("swipeSearch", prefs.swipeSearch)
         val bg = runCatching { Background.valueOf(s.getString("background")) }.getOrDefault(Background.DEFAULT)
         prefs.background = if (bg == Background.PICTURE && picture == null) Background.DEFAULT else bg
+        prefs.autoAccent = s.optBoolean("autoAccent", prefs.autoAccent)
+        s.optJSONObject("hidden")?.let { h -> prefs.hidden = h.keys().asSequence().associateWith { h.getString(it) } }
+        s.optJSONObject("city")?.let {
+            prefs.city = runCatching { City.fromJson(it) }.getOrNull()
+            prefs.weather = null
+        }
         prefs.tiles = tiles
     }
 
@@ -32,8 +38,12 @@ class Backup private constructor(private val json: JSONObject, val tiles: List<T
                 .put("accent", prefs.accent).put("opacity", prefs.opacity).put("blur", prefs.blur)
                 .put("corner", prefs.corner).put("columns", prefs.columns).put("whiteIcons", prefs.whiteIcons)
                 .put("swipeSearch", prefs.swipeSearch).put("background", prefs.background.name)
+                .put("autoAccent", prefs.autoAccent).put("hidden", JSONObject(prefs.hidden))
+                .put("city", prefs.city?.toJson())
+            // Android ties widgets to this installation, so they cannot be carried over.
+            val tiles = prefs.tiles.orEmpty().filter { it.widgetId == null }
             val out = JSONObject().put("format", FORMAT).put("version", 1)
-                .put("settings", settings).put("tiles", Tile.encode(prefs.tiles.orEmpty()))
+                .put("settings", settings).put("tiles", Tile.encode(tiles))
             val picture = Backdrop.pictureFile(context)
             if (prefs.background == Background.PICTURE && picture.exists()) {
                 out.put("picture", Base64.encodeToString(picture.readBytes(), Base64.NO_WRAP))

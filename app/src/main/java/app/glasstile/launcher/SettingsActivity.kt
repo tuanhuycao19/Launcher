@@ -14,6 +14,7 @@ import android.os.Bundle
 import android.provider.Settings
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.widget.GridLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -30,6 +31,8 @@ class SettingsActivity : Activity() {
     private lateinit var preview: Preview
     private lateinit var defaultButton: TextView
     private var notifButton: TextView? = null
+    private lateinit var swatches: GridLayout
+    private lateinit var hiddenButton: TextView
     private var lockButton: TextView? = null
     private val light = Typeface.create("sans-serif-light", Typeface.NORMAL)
     private val onBackdrop: () -> Unit = { preview.invalidate() }
@@ -110,6 +113,10 @@ class SettingsActivity : Activity() {
         button(R.string.bg_default) { setBackground(Background.DEFAULT) }
         button(R.string.bg_system) { setBackground(Background.SYSTEM) }
         button(R.string.bg_apply) { applyToSystem() }
+
+        header(R.string.apps)
+        hiddenButton = button(R.string.hidden_apps) { showHidden() }
+        hiddenButton.text = getString(R.string.hidden_apps, prefs.hidden.size)
 
         header(R.string.gestures)
         toggle(R.string.swipe_search, prefs.swipeSearch) { prefs.swipeSearch = it }
@@ -244,18 +251,17 @@ class SettingsActivity : Activity() {
         )
     }
 
-    private fun toggle(res: Int, on: Boolean, onChange: (Boolean) -> Unit) {
-        column.addView(
-            Switch(this).apply {
+    private fun toggle(res: Int, on: Boolean, onChange: (Boolean) -> Unit): Switch {
+        val v = Switch(this).apply {
                 setText(res)
                 textSize = 16f
                 typeface = light
                 setTextColor(Color.WHITE)
                 isChecked = on
-                setOnCheckedChangeListener { _, v -> onChange(v) }
-            },
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(52)),
-        )
+                setOnCheckedChangeListener { _, on -> onChange(on) }
+            }
+        column.addView(v, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(52)))
+        return v
     }
 
     private fun button(res: Int, onClick: () -> Unit): TextView = TextView(this).apply {
@@ -275,39 +281,34 @@ class SettingsActivity : Activity() {
     }
 
     private fun accents() {
-        val cols = 6
-        val cell = (resources.displayMetrics.widthPixels - px(40)) / cols - px(6)
-        val g = GridLayout(this).apply { columnCount = cols }
-        val swatches = ArrayList<View>()
-        for ((name, color) in ACCENTS) {
-            val v = object : View(this) {
-                private val p = Paint(Paint.ANTI_ALIAS_FLAG)
-                override fun onDraw(canvas: Canvas) {
-                    canvas.drawColor(color)
-                    if (prefs.accent != color) return
-                    p.style = Paint.Style.STROKE
-                    p.strokeWidth = 5 * dp
-                    p.color = Color.WHITE
-                    canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), p)
-                }
-            }
-            v.contentDescription = name
-            v.setOnClickListener {
-                prefs.accent = color
-                swatches.forEach(View::invalidate)
-                preview.invalidate()
-            }
-            swatches += v
-            g.addView(
-                v,
-                GridLayout.LayoutParams().apply {
-                    width = cell
-                    height = cell
-                    setMargins(px(3), px(3), px(3), px(3))
-                },
-            )
+        val auto = toggle(R.string.auto_accent, prefs.autoAccent) {
+            prefs.autoAccent = it
+            preview.invalidate()
+            swatches.invalidateAll()
         }
-        column.addView(g)
+        swatches = Colors.swatches(
+            this, resources.displayMetrics.widthPixels - px(40), { if (prefs.autoAccent) null else prefs.accent },
+        ) {
+            prefs.accent = it
+            auto.isChecked = false
+            preview.invalidate()
+        }
+        column.addView(swatches)
+    }
+
+    private fun ViewGroup.invalidateAll() = (0 until childCount).forEach { getChildAt(it).invalidate() }
+
+    private fun showHidden() {
+        val hidden = prefs.hidden.toList().sortedBy { AppInfo.fold(it.second) }
+        if (hidden.isEmpty()) return toast(R.string.hidden_none)
+        val show = BooleanArray(hidden.size)
+        AlertDialog.Builder(this).setTitle(R.string.hidden_show)
+            .setMultiChoiceItems(hidden.map { it.second }.toTypedArray(), show) { _, i, on -> show[i] = on }
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                prefs.hidden = hidden.filterIndexed { i, _ -> !show[i] }.toMap()
+                hiddenButton.text = getString(R.string.hidden_apps, prefs.hidden.size)
+            }
+            .setNegativeButton(android.R.string.cancel, null).show()
     }
 
     /** Sample tiles over the current background. */
@@ -334,7 +335,8 @@ class SettingsActivity : Activity() {
                 canvas.save()
                 canvas.translate(l, t)
                 backdrop.drawGlass(
-                    canvas, w, h, l, t + offset, prefs.corner * dp, prefs.accent, prefs.opacity,
+                    canvas, w, h, l, t + offset, prefs.corner * dp,
+                    if (prefs.autoAccent) backdrop.accent ?: prefs.accent else prefs.accent, prefs.opacity,
                 )
                 canvas.drawText(name, 8 * dp, h - 10 * dp, label)
                 canvas.restore()
@@ -351,17 +353,5 @@ class SettingsActivity : Activity() {
         const val PICK = 2
         const val SAVE = 3
         const val RESTORE = 4
-
-        /** Windows Phone 8 accents, plus white and black for clear or smoked glass. */
-        val ACCENTS = listOf(
-            "lime" to 0xFFA4C400.toInt(), "green" to 0xFF60A917.toInt(), "emerald" to 0xFF008A00.toInt(),
-            "teal" to 0xFF00ABA9.toInt(), "cyan" to 0xFF1BA1E2.toInt(), "cobalt" to 0xFF0050EF.toInt(),
-            "indigo" to 0xFF6A00FF.toInt(), "violet" to 0xFFAA00FF.toInt(), "pink" to 0xFFF472D0.toInt(),
-            "magenta" to 0xFFD80073.toInt(), "crimson" to 0xFFA20025.toInt(), "red" to 0xFFE51400.toInt(),
-            "orange" to 0xFFFA6800.toInt(), "amber" to 0xFFF0A30A.toInt(), "yellow" to 0xFFE3C800.toInt(),
-            "brown" to 0xFF825A2C.toInt(), "olive" to 0xFF6D8764.toInt(), "steel" to 0xFF647687.toInt(),
-            "mauve" to 0xFF76608A.toInt(), "taupe" to 0xFF87794E.toInt(),
-            "white" to 0xFFFFFFFF.toInt(), "black" to 0xFF000000.toInt(),
-        )
     }
 }

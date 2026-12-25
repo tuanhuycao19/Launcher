@@ -135,9 +135,10 @@ class AppListPage(context: Context, private val style: TileStyle) : FrameLayout(
     fun rebuild() {
         val q = AppInfo.fold(search.text.toString().trim())
         rows.clear()
+        val shown = style.apps.list.filter { it.key !in style.hidden }
         if (q.isEmpty()) {
             var last: Char? = null
-            for (a in style.apps.list) {
+            for (a in shown) {
                 if (a.letter != last) rows += a.letter
                 last = a.letter
                 rows += a
@@ -145,7 +146,7 @@ class AppListPage(context: Context, private val style: TileStyle) : FrameLayout(
         } else {
             // Names with a word starting with the query come first.
             rows.addAll(
-                style.apps.list.filter { q in it.searchText }
+                shown.filter { q in it.searchText }
                     .sortedBy { a -> if (a.searchText.split(' ').any { it.startsWith(q) }) 0 else 1 },
             )
         }

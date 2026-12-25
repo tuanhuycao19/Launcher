@@ -4,12 +4,20 @@ Android launcher (9.0+) theo phong cách Windows Phone, với các ô vuông tro
 
 - **Start**: ô nhỏ / vừa / rộng, cuộn dọc. Nhấn giữ một ô để kéo, đổi cỡ, bỏ ghim.
 - **Danh sách ứng dụng**: vuốt sang trái; tìm không cần dấu; chạm chữ cái để nhảy nhanh.
-- **Ô động**: số thông báo và nội dung mới nhất (chỉ có ở bản `live`, xem bên dưới; dữ liệu không rời máy).
+- **Ô động**: số thông báo và nội dung mới nhất (chỉ có ở bản `live`, xem bên dưới; nội dung không rời máy).
 - **Thư mục**: thả một ô vào giữa ô khác để gộp; chạm để mở tại chỗ; chạm tên để đổi.
 - **Lối tắt**: nhấn giữ ứng dụng trong danh sách, bấm + để ghim lối tắt thành ô (cần là launcher mặc định).
 - **Cử chỉ**: vuốt xuống trên Start để tìm kiếm; chạm đúp chỗ trống để khóa màn hình (chỉ bản `live`, cần quyền Trợ năng).
+- **Ô tích hợp**: đồng hồ, lịch, thời tiết, ảnh, nhạc (chỉ bản `live`) và widget Android. Nhấn giữ chỗ trống trên Start → *Thêm ô…*
+- **Màu**: màu nhấn chung, tự lấy theo hình nền, hoặc riêng cho từng ô (nút ⋯ khi sửa ô).
+- **Ẩn ứng dụng** khỏi danh sách; hiện lại trong Cài đặt.
 - **Sao lưu**: lưu và khôi phục bố cục, cài đặt, ảnh nền bằng một file JSON.
 - **Cài đặt**: nhấn giữ chỗ trống trên Start, hoặc nút ⋯ ở danh sách ứng dụng.
+
+## Quyền
+
+- Mạng: chỉ để lấy thời tiết từ [Open-Meteo](https://open-meteo.com/) (CC BY 4.0). Chỉ gửi tên thành phố bạn tìm và tọa độ thành phố bạn chọn.
+- Lịch: chỉ hỏi khi thêm ô lịch.
 
 ## Build
 

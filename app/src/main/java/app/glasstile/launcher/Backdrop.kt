@@ -1,5 +1,6 @@
 package app.glasstile.launcher
 
+import android.app.WallpaperManager
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -36,6 +37,10 @@ class Backdrop private constructor(private val context: Context) {
     var sharp: Bitmap? = null
         private set
     private var blurred: Bitmap? = null
+
+    /** An accent that suits the picture; null until known. */
+    var accent: Int? = null
+        private set
     private var width = 0
     private var height = 0
     private var requested = ""
@@ -46,6 +51,7 @@ class Backdrop private constructor(private val context: Context) {
     private val worker = Executors.newSingleThreadExecutor()
     private var source: Bitmap? = null // Touched by the worker only.
     private var sourceId = ""
+    private var sourceAccent = 0
 
     private val glassPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
     private val tintPaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -66,6 +72,7 @@ class Backdrop private constructor(private val context: Context) {
         width = w
         height = h
         val mode = prefs.background
+        if (mode == Background.SYSTEM) readSystemAccent() // It may have changed since last time.
         val blur = prefs.blur
         val file = pictureFile(context)
         val id = "$mode/$w/$h/${if (mode == Background.PICTURE) file.lastModified() else 0}"
@@ -73,7 +80,7 @@ class Backdrop private constructor(private val context: Context) {
         requested = "$id/$blur"
         val gen = ++generation
         if (mode == Background.SYSTEM) {
-            publish(null, null)
+            publish(null, null, accent)
             return
         }
         worker.execute {
@@ -81,14 +88,34 @@ class Backdrop private constructor(private val context: Context) {
             if (sourceId != id) {
                 source = (if (mode == Background.PICTURE) loadPicture(file, w, h) else null) ?: paintDefault(w, h)
                 sourceId = id
+                sourceAccent = Colors.fromPicture(source!!)
             }
             val s = source!!
             val b = if (blur == 0) s else blur(s, blur)
-            main.post { if (gen == generation) publish(s, b) }
+            val a = sourceAccent
+            main.post { if (gen == generation) publish(s, b, a) }
         }
     }
 
-    private fun publish(s: Bitmap?, b: Bitmap?) {
+    /** Apps may not see the system wallpaper itself, but Android shares its main colours. */
+    private fun readSystemAccent() = worker.execute {
+        val c = runCatching {
+            WallpaperManager.getInstance(context).getWallpaperColors(WallpaperManager.FLAG_SYSTEM)?.primaryColor?.toArgb()
+        }.getOrNull() ?: return@execute
+        val hsv = FloatArray(3)
+        Color.colorToHSV(c, hsv)
+        if (hsv[1] >= 0.15f) hsv[1] = hsv[1].coerceIn(0.55f, 0.9f)
+        hsv[2] = hsv[2].coerceIn(0.5f, 0.75f)
+        main.post {
+            if (requested.startsWith(Background.SYSTEM.name)) {
+                accent = Color.HSVToColor(hsv)
+                listeners.toList().forEach { it() }
+            }
+        }
+    }
+
+    private fun publish(s: Bitmap?, b: Bitmap?, a: Int?) {
+        accent = a
         sharp = s
         blurred = b
         glassPaint.shader = b?.let { BitmapShader(it, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP) }
@@ -142,18 +169,17 @@ class Backdrop private constructor(private val context: Context) {
 
         fun pictureFile(context: Context) = File(context.filesDir, "background.jpg")
 
+        /** Reads a picture, at most [longest] pixels on its longer side. */
+        fun decode(context: Context, uri: Uri, longest: Int): Bitmap =
+            ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { d, info, _ ->
+                d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                val k = longest / max(info.size.width, info.size.height).toFloat()
+                if (k < 1) d.setTargetSize(max(1, (info.size.width * k).toInt()), max(1, (info.size.height * k).toInt()))
+            }
+
         /** Copies the chosen picture into the app, so no lasting storage permission is needed. */
         fun importPicture(context: Context, uri: Uri): Boolean = runCatching {
-            val bmp = ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { d, info, _ ->
-                d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-                val longest = max(info.size.width, info.size.height)
-                if (longest > 3200) {
-                    val k = 3200f / longest
-                    d.setTargetSize(
-                        max(1, (info.size.width * k).toInt()), max(1, (info.size.height * k).toInt()),
-                    )
-                }
-            }
+            val bmp = decode(context, uri, 3200)
             val tmp = File(context.filesDir, "background.tmp")
             tmp.outputStream().use { check(bmp.compress(Bitmap.CompressFormat.JPEG, 92, it)) }
             check(tmp.renameTo(pictureFile(context)))

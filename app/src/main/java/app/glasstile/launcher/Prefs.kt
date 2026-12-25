@@ -3,6 +3,7 @@ package app.glasstile.launcher
 import android.content.Context
 import android.content.SharedPreferences
 import org.json.JSONArray
+import org.json.JSONObject
 
 enum class Background { DEFAULT, PICTURE, SYSTEM }
 
@@ -39,6 +40,27 @@ class Prefs(context: Context) {
     var swipeSearch: Boolean
         get() = store.getBoolean("swipeSearch", true)
         set(v) = store.edit().putBoolean("swipeSearch", v).apply()
+
+    /** Take the accent from the background picture. */
+    var autoAccent: Boolean
+        get() = store.getBoolean("autoAccent", false)
+        set(v) = store.edit().putBoolean("autoAccent", v).apply()
+
+    /** Apps left out of the list: [AppInfo.key] to label. */
+    var hidden: Map<String, String>
+        get() = runCatching {
+            val o = JSONObject(store.getString("hidden", "{}")!!)
+            o.keys().asSequence().associateWith { o.getString(it) }
+        }.getOrDefault(emptyMap())
+        set(v) = store.edit().putString("hidden", JSONObject(v).toString()).apply()
+
+    var city: City?
+        get() = store.getString("city", null)?.let { runCatching { City.fromJson(JSONObject(it)) }.getOrNull() }
+        set(v) = store.edit().putString("city", v?.toJson()?.toString()).apply()
+
+    var weather: Weather?
+        get() = store.getString("weather", null)?.let { runCatching { Weather.fromJson(JSONObject(it)) }.getOrNull() }
+        set(v) = store.edit().putString("weather", v?.toJson()?.toString()).apply()
 
     var background: Background
         get() = runCatching { Background.valueOf(store.getString("background", null)!!) }

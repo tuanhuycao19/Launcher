@@ -13,7 +13,6 @@ import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
 import android.os.UserHandle
-import android.provider.AlarmClock
 import android.provider.Settings
 import android.view.Gravity
 import android.view.View
@@ -29,6 +28,9 @@ class HomeActivity : Activity(), Apps.Listener {
     private lateinit var backdrop: Backdrop
     private lateinit var apps: Apps
     private lateinit var style: TileStyle
+    private lateinit var live: LiveTiles
+    private lateinit var widgets: Widgets
+    private lateinit var special: SpecialTiles
     private lateinit var backdropView: BackdropView
     private lateinit var grid: TileGrid
     private lateinit var start: StartScroll
@@ -37,11 +39,14 @@ class HomeActivity : Activity(), Apps.Listener {
     private var progress = 0f
     private var resumed = false
     private var flipCursor = 0
+    private var flips = 0
 
     private val dp get() = resources.displayMetrics.density
     private val onBackdrop: () -> Unit = {
+        style.read(prefs, dp)
         backdropView.invalidate()
         grid.invalidateTiles()
+        listPage.refreshIcons()
     }
 
     private val ticker = object : BroadcastReceiver() {
@@ -53,11 +58,13 @@ class HomeActivity : Activity(), Apps.Listener {
                 style.charging = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0
             }
             refreshClock()
+            if (intent.action != Intent.ACTION_BATTERY_CHANGED) live.tick()
         }
     }
 
     private val flipper = object : Runnable {
         override fun run() {
+            if (++flips % 3 == 0) live.nextPhoto()
             // One tile at a time, so the screen feels alive without being busy.
             if (!grid.editing && progress == 0f && grid.views.isNotEmpty()) {
                 val n = grid.views.size
@@ -80,10 +87,15 @@ class HomeActivity : Activity(), Apps.Listener {
         backdrop = Backdrop.get(this)
         apps = Apps(this)
         apps.whiteIcons = prefs.whiteIcons
-        style = TileStyle(backdrop, apps)
+        live = LiveTiles(this, prefs)
+        widgets = Widgets(this)
+        if (savedInstanceState == null) widgets.keepOnly(prefs.tiles.orEmpty())
+        style = TileStyle(backdrop, apps, LivePainter(this, live, prefs), widgets)
+        special = SpecialTiles(this, prefs, live, widgets, { grid.snapshot().map { it.key }.toSet() }, ::pin)
         style.read(prefs, dp)
         buildViews()
         backdrop.addListener(onBackdrop)
+        live.onChange = { grid.invalidateTiles() }
         apps.listener = this
         apps.start()
         NotificationTiles.onChange = { grid.refresh() }
@@ -98,7 +110,7 @@ class HomeActivity : Activity(), Apps.Listener {
             setTiles(prefs.tiles.orEmpty())
             onLaunch = ::launchTile
             onEdited = ::save
-            onMenu = { v -> v.app?.let { showAppMenu(it, v) } }
+            onMenu = { v -> showMenu(v.app, v, v) }
             onEditModeChanged = { pager.locked = it }
             onEmptyLongPress = ::showStartMenu
         }
@@ -137,7 +149,7 @@ class HomeActivity : Activity(), Apps.Listener {
         }
         listPage = AppListPage(this, style).apply {
             onLaunch = { app, v -> launch(app, v) }
-            onMenu = ::showAppMenu
+            onMenu = { app, v -> showMenu(app, null, v) }
             onSettings = ::openSettings
         }
         pager = Pager(this, start, listPage).apply {
@@ -187,9 +199,13 @@ class HomeActivity : Activity(), Apps.Listener {
         if (saved != null && saved != grid.snapshot()) { // A backup was restored.
             apps.syncPins(emptyList(), saved)
             grid.setTiles(saved)
+            widgets.keepOnly(saved)
         }
+        live.weather = prefs.weather
+        live.start(grid.snapshot())
+        widgets.start()
         grid.refresh()
-        listPage.refreshIcons()
+        listPage.rebuild()
         grid.playEntrance(start.scrollY, start.height)
         grid.postDelayed(flipper, 2500)
     }
@@ -197,6 +213,8 @@ class HomeActivity : Activity(), Apps.Listener {
     override fun onStop() {
         super.onStop()
         unregisterReceiver(ticker)
+        live.stop()
+        widgets.stop()
         grid.removeCallbacks(flipper)
         grid.exitEdit()
         grid.closeFolder(animate = false)
@@ -218,6 +236,7 @@ class HomeActivity : Activity(), Apps.Listener {
         backdrop.removeListener(onBackdrop)
         NotificationTiles.onChange = null
         apps.stop()
+        live.destroy()
     }
 
     /** The Home button while we are already on screen. */
@@ -277,13 +296,12 @@ class HomeActivity : Activity(), Apps.Listener {
     private fun save(tiles: List<Tile>) {
         apps.syncPins(prefs.tiles.orEmpty(), tiles)
         prefs.tiles = tiles
+        widgets.keepOnly(tiles)
+        live.setTiles(tiles)
     }
 
     private fun launchTile(v: TileView) {
-        if (v.tile.key == Tile.CLOCK) {
-            startSafely(Intent(AlarmClock.ACTION_SHOW_ALARMS))
-            return
-        }
+        if (special.tap(v)) return
         if (v.tile.isShortcut) {
             if (!apps.launchShortcut(v.tile, v)) toast(getString(R.string.cannot_open_shortcut))
             return
@@ -310,28 +328,52 @@ class HomeActivity : Activity(), Apps.Listener {
 
     // ---- Menus --------------------------------------------------------------------------------
 
-    private fun showAppMenu(app: AppInfo, anchor: View) {
+    /** The menu for an app in the list ([tileView] is null) or for any tile on Start. */
+    private fun showMenu(app: AppInfo?, tileView: TileView?, anchor: View) {
         val pinned = grid.snapshot().flatten().map { it.key }.toSet()
         val menu = AppMenu(this)
-        val shortcuts = apps.shortcuts(app)
+        val shortcuts = app?.let { apps.shortcuts(it) }.orEmpty()
         for (s in shortcuts) {
             menu.item(s.label, onPin = if (s.key in pinned) null else ({ pin(s) })) {
                 if (!apps.launchShortcut(s, anchor)) toast(getString(R.string.cannot_open_shortcut))
             }
         }
         if (shortcuts.isNotEmpty()) menu.separator()
-        if (app.key !in pinned) menu.item(getString(R.string.pin)) { pin(Tile(app.key, app.label, TileSize.MEDIUM)) }
-        menu.item(getString(R.string.app_info)) { apps.showInfo(app) }
-        menu.item(getString(R.string.uninstall)) {
-            startSafely(
-                Intent(Intent.ACTION_DELETE, Uri.fromParts("package", app.packageName, null))
-                    .putExtra(Intent.EXTRA_USER, app.user),
-            )
+        if (tileView != null) {
+            special.addMenuItems(tileView.tile, menu)
+            menu.item(getString(R.string.tile_color)) {
+                Colors.ask(this, tileView.tile.color) { grid.update(tileView, tileView.tile.copy(color = it)) }
+            }
+        }
+        if (app != null) {
+            if (app.key !in pinned) menu.item(getString(R.string.pin)) { pin(Tile(app.key, app.label, TileSize.MEDIUM)) }
+            if (tileView == null) menu.item(getString(R.string.hide)) { hide(app) }
+            menu.item(getString(R.string.app_info)) { apps.showInfo(app) }
+            menu.item(getString(R.string.uninstall)) {
+                startSafely(
+                    Intent(Intent.ACTION_DELETE, Uri.fromParts("package", app.packageName, null))
+                        .putExtra(Intent.EXTRA_USER, app.user),
+                )
+            }
         }
         val p = IntArray(2)
         anchor.getLocationInWindow(p)
         menu.show(window.decorView, p[0] + (16 * dp).toInt(), p[1], p[1] + anchor.height)
     }
+
+    private fun hide(app: AppInfo) {
+        prefs.hidden = prefs.hidden + (app.key to app.label)
+        style.read(prefs, dp)
+        listPage.rebuild()
+        toast(getString(R.string.hidden_done, app.label))
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) =
+        special.onActivityResult(requestCode, resultCode == RESULT_OK, data)
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) =
+        special.onPermissionResult(requestCode, grantResults)
 
     private fun showStartMenu() {
         val anchor = View(this)
@@ -340,13 +382,7 @@ class HomeActivity : Activity(), Apps.Listener {
         val menu = PopupMenu(this, anchor, Gravity.CENTER)
         menu.menu.add(R.string.settings_title).setOnMenuItemClickListener { openSettings(); true }
         menu.menu.add(R.string.all_apps).setOnMenuItemClickListener { pager.show(1); true }
-        if (grid.views.none { it.tile.key == Tile.CLOCK }) {
-            menu.menu.add(R.string.add_clock).setOnMenuItemClickListener {
-                grid.add(Tile(Tile.CLOCK, getString(R.string.clock), TileSize.WIDE))
-                save(grid.snapshot())
-                true
-            }
-        }
+        menu.menu.add(R.string.add_tile).setOnMenuItemClickListener { special.showAddDialog(); true }
         menu.setOnDismissListener { root.removeView(anchor) }
         anchor.post { if (anchor.isAttachedToWindow) menu.show() }
     }

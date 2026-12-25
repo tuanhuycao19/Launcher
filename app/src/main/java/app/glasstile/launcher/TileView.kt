@@ -13,13 +13,18 @@ import android.text.TextPaint
 import android.text.TextUtils
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
+import android.view.ViewGroup
 import android.view.animation.DecelerateInterpolator
+import android.widget.FrameLayout
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.hypot
 
 /** What the tiles share: data sources and the current look. */
-class TileStyle(val backdrop: Backdrop, val apps: Apps) {
+class TileStyle(val backdrop: Backdrop, val apps: Apps, val live: LivePainter, val widgets: Widgets) {
+    var hidden: Set<String> = emptySet()
     var accent = Color.BLUE
     var opacity = 30
     var corner = 0f
@@ -27,14 +32,15 @@ class TileStyle(val backdrop: Backdrop, val apps: Apps) {
     var charging = false
 
     fun read(prefs: Prefs, density: Float) {
-        accent = prefs.accent
+        accent = if (prefs.autoAccent) backdrop.accent ?: prefs.accent else prefs.accent
+        hidden = prefs.hidden.keys
         opacity = prefs.opacity
         corner = prefs.corner * density
     }
 }
 
 @SuppressLint("ViewConstructor")
-class TileView(context: Context, private val style: TileStyle, tile: Tile) : View(context) {
+class TileView(context: Context, private val style: TileStyle, tile: Tile) : FrameLayout(context) {
     var tile = tile
         set(v) {
             field = v
@@ -42,7 +48,16 @@ class TileView(context: Context, private val style: TileStyle, tile: Tile) : Vie
         }
 
     /** The installed app; null for other kinds of tile, or while apps are loading. */
-    val app: AppInfo? get() = if (tile.key == Tile.CLOCK || tile.isFolder || tile.isShortcut) null else style.apps.find(tile.key)
+    val app: AppInfo?
+        get() = if (tile.isBuiltIn || tile.isFolder || tile.isShortcut || tile.widgetId != null) null else style.apps.find(tile.key)
+
+    /** Where the last touch was, for tiles with buttons. */
+    var touchX = 0f
+        private set
+    var touchY = 0f
+        private set
+    private var widget: View? = null
+    private val longPress = Runnable { performLongClick() }
 
     private var live: LiveInfo? = null
     private var folderCount = 0
@@ -65,6 +80,13 @@ class TileView(context: Context, private val style: TileStyle, tile: Tile) : Vie
     private val iconBox = RectF()
 
     init {
+        setWillNotDraw(false)
+        val inset = (4 * dp).toInt()
+        tile.widgetId?.let(style.widgets.createView)?.let {
+            (it.parent as? ViewGroup)?.removeView(it)
+            widget = it
+            addView(it, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT).apply { setMargins(inset, inset, inset, inset) })
+        }
         isClickable = true
         isLongClickable = true
         refresh()
@@ -111,11 +133,41 @@ class TileView(context: Context, private val style: TileStyle, tile: Tile) : Vie
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
         peekAnimator?.cancel()
+        removeCallbacks(longPress)
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        widget?.let { style.widgets.resized(it, w - (8 * dp).toInt(), h - (8 * dp).toInt()) }
+    }
+
+    /** Widgets take their own taps, but a long press on one still picks up the tile. */
+    override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
+        if (widget == null) return true
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                touchX = ev.x
+                touchY = ev.y
+                postDelayed(longPress, ViewConfiguration.getLongPressTimeout().toLong())
+            }
+            MotionEvent.ACTION_MOVE ->
+                if (hypot(ev.x - touchX, ev.y - touchY) > ViewConfiguration.get(context).scaledTouchSlop) removeCallbacks(longPress)
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> removeCallbacks(longPress)
+        }
+        return false
+    }
+
+    override fun requestDisallowInterceptTouchEvent(disallow: Boolean) {
+        if (disallow) removeCallbacks(longPress) // The widget is scrolling.
+        super.requestDisallowInterceptTouchEvent(disallow)
     }
 
     /** Tilts toward the finger while pressed. */
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        removeCallbacks(longPress) // Nothing in the widget took the touch; View times it itself.
+        touchX = event.x
+        touchY = event.y
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 cameraDistance = 6000 * dp
@@ -150,7 +202,12 @@ class TileView(context: Context, private val style: TileStyle, tile: Tile) : Vie
             y -= p.scrollY
             v = p
         }
-        style.backdrop.drawGlass(canvas, w, h, x, y, style.corner, style.accent, style.opacity)
+        style.backdrop.drawGlass(canvas, w, h, x, y, style.corner, tile.color ?: style.accent, style.opacity)
+        if (widget != null) return
+        if (tile.isBuiltIn && tile.key != Tile.CLOCK) {
+            if (style.live.draw(canvas, tile, w, h, style.corner)) postInvalidateOnAnimation()
+            return
+        }
 
         canvas.save()
         canvas.clipRect(0f, 0f, w, h)
@@ -206,7 +263,7 @@ class TileView(context: Context, private val style: TileStyle, tile: Tile) : Vie
         val cols = when (tile.size) {
             TileSize.SMALL -> 2
             TileSize.MEDIUM -> 3
-            TileSize.WIDE -> 6
+            TileSize.WIDE, TileSize.LARGE -> 6
         }
         val rows = if (small) 2 else 3
         val top = if (small) 6 * dp else 10 * dp

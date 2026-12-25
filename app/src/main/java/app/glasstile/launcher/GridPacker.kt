@@ -2,13 +2,13 @@ package app.glasstile.launcher
 
 /** Tile sizes, in grid units. */
 enum class TileSize(val w: Int, val h: Int) {
-    SMALL(1, 1), MEDIUM(2, 2), WIDE(4, 2);
+    SMALL(1, 1), MEDIUM(2, 2), WIDE(4, 2), LARGE(4, 4);
 
     /** Same order as Windows Phone's resize button. */
     fun next() = when (this) {
         MEDIUM -> SMALL
         SMALL -> WIDE
-        WIDE -> MEDIUM
+        WIDE, LARGE -> MEDIUM
     }
 }
 

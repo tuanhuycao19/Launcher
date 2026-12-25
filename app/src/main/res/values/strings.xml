@@ -132,4 +132,5 @@
     <string name="on">Bật</string>
     <string name="off">Tắt</string>
     <string name="switch_failed">Không thực hiện được. Có thể camera đang được dùng.</string>
+    <string name="app_grid">Hiện danh sách ứng dụng dạng lưới</string>
 </resources>

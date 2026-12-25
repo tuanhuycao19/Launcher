@@ -26,6 +26,9 @@ import kotlin.math.hypot
 class TileStyle(val backdrop: Backdrop, val apps: Apps, val live: LivePainter, val widgets: Widgets) {
     var hidden: Set<String> = emptySet()
     var lunar = true
+
+    /** Show the app list as a grid. */
+    var appGrid = false
     var accent = Color.BLUE
     var opacity = 30
     var corner = 0f
@@ -36,6 +39,7 @@ class TileStyle(val backdrop: Backdrop, val apps: Apps, val live: LivePainter, v
         accent = if (prefs.autoAccent) backdrop.accent ?: prefs.accent else prefs.accent
         hidden = prefs.hidden.keys
         lunar = prefs.lunar
+        appGrid = prefs.appGrid
         opacity = prefs.opacity
         corner = prefs.corner * density
     }

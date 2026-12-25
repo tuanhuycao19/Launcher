@@ -42,9 +42,15 @@ class AppListPage(context: Context, private val style: TileStyle) : FrameLayout(
 
     /** A search result that is not an app. [glyph] stands in for an icon. */
     private class Extra(val title: String, val note: String, val glyph: String, val tile: Tile?, val run: (View) -> Unit)
-    private class Frequent(val apps: List<AppInfo>)
 
-    private val rows = ArrayList<Any>() // Char (section header), AppInfo, Frequent or Extra.
+    /** Apps side by side: the most used ones, or a line of the grid. */
+    private class Cells(val apps: List<AppInfo>, val frequent: Boolean)
+
+    private val rows = ArrayList<Any>() // Char (section header), AppInfo, Cells or Extra.
+
+    /** The row where each letter starts. */
+    private val letterRows = LinkedHashMap<Char, Int>()
+    private val columns get() = if (style.appGrid) 4 else 5
     private val rowAdapter = RowAdapter()
     private val list = ListView(context).apply {
         divider = null
@@ -106,7 +112,7 @@ class AppListPage(context: Context, private val style: TileStyle) : FrameLayout(
         }
         letterBar.onLetter = { c ->
             hideKeyboard()
-            list.setSelection(rows.indexOf(c))
+            letterRows[c]?.let(list::setSelection)
         }
         column.addView(body, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         addView(column)
@@ -149,6 +155,7 @@ class AppListPage(context: Context, private val style: TileStyle) : FrameLayout(
                 letterBar.current = when (val r = rows.getOrNull(first)) {
                     is Char -> r
                     is AppInfo -> r.letter
+                    is Cells -> if (r.frequent) null else r.apps[0].letter
                     else -> null
                 }
             }
@@ -166,14 +173,23 @@ class AppListPage(context: Context, private val style: TileStyle) : FrameLayout(
         val typed = search.text.toString().trim()
         val q = AppInfo.fold(typed)
         rows.clear()
+        letterRows.clear()
         val shown = style.apps.list.filter { it.key !in style.hidden }
         if (q.isEmpty()) {
-            frequent().filter { it.key !in style.hidden }.take(5).takeIf { it.isNotEmpty() }?.let { rows += Frequent(it) }
-            var last: Char? = null
-            for (a in shown) {
-                if (a.letter != last) rows += a.letter
-                last = a.letter
-                rows += a
+            frequent().filter { it.key !in style.hidden }.take(columns).takeIf { it.isNotEmpty() }?.let { rows += Cells(it, true) }
+            if (style.appGrid) {
+                for (line in shown.chunked(columns)) {
+                    line.forEach { letterRows.putIfAbsent(it.letter, rows.size) }
+                    rows += Cells(line, false)
+                }
+            } else {
+                for (a in shown) {
+                    if (a.letter !in letterRows) {
+                        letterRows[a.letter] = rows.size
+                        rows += a.letter
+                    }
+                    rows += a
+                }
             }
         } else {
             Calculator.answer(typed)?.let { answer ->
@@ -197,7 +213,7 @@ class AppListPage(context: Context, private val style: TileStyle) : FrameLayout(
                 rows += Extra(context.getString(a.label), typed, a.glyph, null) { onSearchAction(a, typed) }
             }
         }
-        letterBar.letters = rows.filterIsInstance<Char>() // None while searching.
+        letterBar.letters = letterRows.keys.toList() // None while searching.
         letterBar.visibility = if (letterBar.letters.isEmpty()) GONE else VISIBLE
         rowAdapter.notifyDataSetChanged()
     }
@@ -284,19 +300,21 @@ class AppListPage(context: Context, private val style: TileStyle) : FrameLayout(
         override fun getCount() = rows.size
         override fun getItem(position: Int) = rows[position]
         override fun getItemId(position: Int) = position.toLong()
-        override fun getViewTypeCount() = 4
+        override fun getViewTypeCount() = 5
         override fun getItemViewType(position: Int) = when (rows[position]) {
             is Char -> 0
             is AppInfo -> 1
             is Extra -> 2
-            else -> 3
+            is Cells -> if ((rows[position] as Cells).frequent) 3 else 4
+            else -> error("unknown row")
         }
 
         override fun getView(position: Int, convertView: View?, parent: ViewGroup): View =
             when (val r = rows[position]) {
                 is AppInfo -> (convertView as? AppRow ?: AppRow(context)).also { it.bind(r) }
                 is Extra -> (convertView as? ExtraRow ?: ExtraRow(context)).also { it.bind(r) }
-                is Frequent -> (convertView as? FrequentRow ?: FrequentRow(context)).also { it.bind(r) }
+                is Cells -> (convertView as? CellsRow)?.takeIf { it.columns == columns }.let { it ?: CellsRow(context, columns) }
+                    .also { it.bind(r) }
                 else -> (convertView as? HeaderRow ?: HeaderRow(context)).also { it.bind(r as Char) }
             }
     }
@@ -383,38 +401,48 @@ class AppListPage(context: Context, private val style: TileStyle) : FrameLayout(
         }
     }
 
-    private inner class FrequentRow(context: Context) : LinearLayout(context) {
+    private inner class CellsRow(context: Context, val columns: Int) : LinearLayout(context) {
+        private val cells = List(columns) { AppCell(context) }
+
         init {
-            setPadding(px(10), px(6), px(10), px(4))
+            for (c in cells) addView(c, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)) // Empty cells keep the spacing.
         }
 
-        fun bind(f: Frequent) {
-            removeAllViews()
-            for (i in 0 until 5) {
-                val app = f.apps.getOrNull(i)
-                val cell = LinearLayout(context).apply {
-                    orientation = VERTICAL
-                    gravity = Gravity.CENTER_HORIZONTAL
-                }
-                addView(cell, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)) // Empty cells keep the spacing.
-                if (app == null) continue
-                cell.addView(IconBox(context).apply { this.app = app }, LayoutParams(px(52), px(52)))
-                cell.addView(
-                    TextView(context).apply {
-                        text = app.label
-                        textSize = 12f
-                        gravity = Gravity.CENTER
-                        setTextColor(Color.WHITE)
-                        isSingleLine = true
-                        ellipsize = android.text.TextUtils.TruncateAt.END
-                        setPadding(px(2), px(4), px(2), 0)
-                    },
-                )
-                cell.setOnClickListener { onLaunch(app, cell) }
-                cell.setOnLongClickListener {
-                    onMenu(app, cell)
-                    true
-                }
+        fun bind(r: Cells) {
+            // The grid leaves room for the letters on the right, and the row above it lines up.
+            setPadding(px(10), px(6), px(if (style.appGrid) 30 else 10), px(if (r.frequent) 12 else 6))
+            cells.forEachIndexed { i, c -> c.bind(r.apps.getOrNull(i)) }
+        }
+    }
+
+    private inner class AppCell(context: Context) : LinearLayout(context) {
+        private val icon = IconBox(context)
+        private val name = TextView(context).apply {
+            textSize = 12f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            isSingleLine = true
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setPadding(px(2), px(4), px(2), 0)
+        }
+
+        init {
+            orientation = VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            addView(icon, LayoutParams(px(54), px(54)))
+            addView(name)
+        }
+
+        fun bind(app: AppInfo?) {
+            visibility = if (app == null) INVISIBLE else VISIBLE
+            if (app == null) return
+            icon.app = app
+            icon.invalidate()
+            name.text = app.label
+            setOnClickListener { onLaunch(app, this) }
+            setOnLongClickListener {
+                onMenu(app, this)
+                true
             }
         }
     }

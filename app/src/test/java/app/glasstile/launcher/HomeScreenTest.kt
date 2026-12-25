@@ -555,7 +555,7 @@ class HomeScreenTest {
         settle()
         shot(a, "frequent")
         val first = find<android.widget.ListView>(a).getChildAt(0)
-        assertEquals(listOf("Zalo", "Bản đồ"), all(first).filterIsInstance<android.widget.TextView>().map { it.text.toString() })
+        assertEquals(listOf("Zalo", "Bản đồ"), all(first).filterIsInstance<android.widget.TextView>().filter { it.isShown }.map { it.text.toString() })
         Prefs(context).frequent = false
         assertTrue(Prefs(context).usage.top(now).isEmpty())
     }
@@ -644,5 +644,40 @@ class HomeScreenTest {
         find<android.widget.EditText>(a).setText("a")
         settle(200)
         assertEquals(View.GONE, bar.visibility)
+    }
+
+    @Test
+    fun appListCanBeAGrid() {
+        val now = System.currentTimeMillis()
+        Prefs(context).appGrid = true
+        Prefs(context).usage = Usage(emptyMap()).opened("com.example.app9/.Main#0", now)
+        val c = home()
+        val a = c.get()
+        find<Pager>(a).show(1)
+        settle()
+        shot(a, "app_grid")
+        val list = find<android.widget.ListView>(a)
+        assertEquals(1 + 3, list.adapter.count) // The most used, then 12 apps in fours.
+        val bar = find<LetterBar>(a)
+        assertEquals(10, bar.letters.size)
+        val shown = texts(a)
+        assertTrue(names.all { it in shown })
+
+        var menuFor = ""
+        find<AppListPage>(a).onMenu = { app, _ -> menuFor = app.label }
+        val cell = all(list).filterIsInstance<android.widget.TextView>().first { it.text == "Lịch" }.parent as View
+        cell.performLongClick()
+        assertEquals("Lịch", menuFor)
+        var opened = ""
+        find<AppListPage>(a).onLaunch = { app, _ -> opened = app.label }
+        center(cell).let { tap(a, it.first, it.second) }
+        assertEquals("Lịch", opened)
+
+        // Switching back takes effect on the way home.
+        c.pause().stop()
+        Prefs(context).appGrid = false
+        c.start().resume()
+        settle()
+        assertTrue((0 until list.adapter.count).any { list.adapter.getItem(it) == 'A' })
     }
 }

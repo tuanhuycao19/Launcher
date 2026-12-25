@@ -3,7 +3,7 @@
 Android launcher (9.0+) theo phong cách Windows Phone, với các ô vuông trong và mờ như kính.
 
 - **Start**: ô nhỏ / vừa / rộng, cuộn dọc. Nhấn giữ một ô để kéo, đổi cỡ, bỏ ghim.
-- **Danh sách ứng dụng**: vuốt sang trái; tìm không cần dấu; chạm chữ cái hoặc kéo dọc thanh chữ ở mép phải để cuộn nhanh.
+- **Danh sách ứng dụng**: vuốt sang trái; tìm không cần dấu; chạm chữ cái hoặc kéo dọc thanh chữ ở mép phải để cuộn nhanh; có thể đổi sang dạng lưới trong Cài đặt.
 - **Ô động**: số thông báo và nội dung mới nhất (chỉ có ở bản `live`, xem bên dưới; nội dung không rời máy).
 - **Thư mục**: thả một ô vào giữa ô khác để gộp; chạm để mở tại chỗ; chạm tên để đổi.
 - **Lối tắt**: nhấn giữ ứng dụng trong danh sách, bấm + để ghim lối tắt thành ô (cần là launcher mặc định).

@@ -117,6 +117,7 @@ class SettingsActivity : Activity() {
         button(R.string.bg_apply) { applyToSystem() }
 
         header(R.string.apps)
+        toggle(R.string.app_grid, prefs.appGrid) { prefs.appGrid = it }
         toggle(R.string.frequent_show, prefs.frequent) { prefs.frequent = it }
         hiddenButton = button(R.string.hidden_apps) { showHidden() }
         hiddenButton.text = getString(R.string.hidden_apps, prefs.hidden.size)

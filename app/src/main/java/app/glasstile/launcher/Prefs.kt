@@ -59,6 +59,11 @@ class Prefs(context: Context) {
         get() = store.getBoolean("lunar", true)
         set(v) = store.edit().putBoolean("lunar", v).apply()
 
+    /** Show the app list as a grid instead of one app per line. */
+    var appGrid: Boolean
+        get() = store.getBoolean("appGrid", false)
+        set(v) = store.edit().putBoolean("appGrid", v).apply()
+
     /** Show the most used apps above the list. Turning it off forgets what was counted. */
     var frequent: Boolean
         get() = store.getBoolean("frequent", true)

@@ -9,20 +9,15 @@ import android.graphics.Path
 import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
-import kotlin.math.roundToInt
 
-/** A strip of glass along the bottom edge with a Start button, as on a Windows Phone. */
+/**
+ * The Start button at the bottom edge, as on a Windows Phone. The strip it sits in is clear: tiles
+ * show through and take their own touches.
+ */
 @SuppressLint("ViewConstructor")
 class StartBar(context: Context, private val style: TileStyle) : FrameLayout(context) {
     var onStart: () -> Unit = {}
     var onMenu: () -> Unit = {}
-
-    /** 0 on Start, 1 on the app list, where the picture is darker. */
-    var progress = 0f
-        set(v) {
-            field = v
-            invalidate()
-        }
 
     private val button = StartButton(context).apply {
         contentDescription = context.getString(R.string.start_button)
@@ -34,21 +29,15 @@ class StartBar(context: Context, private val style: TileStyle) : FrameLayout(con
     }
 
     init {
-        setWillNotDraw(false)
-        isClickable = true // Touches beside the button must not reach the tiles underneath.
         val dp = resources.displayMetrics.density
         addView(button, LayoutParams((BUTTON_WIDTH * dp).toInt(), (HEIGHT * dp).toInt(), Gravity.TOP or Gravity.CENTER_HORIZONTAL))
     }
 
-    override fun onDraw(canvas: Canvas) {
-        style.backdrop.drawGlass(
-            canvas, width.toFloat(), height.toFloat(), left.toFloat(), top.toFloat(), 0f, style.accent, style.opacity,
-        )
-        canvas.drawColor(Color.argb((60 + progress.coerceIn(0f, 1f) * 90).roundToInt(), 0, 0, 0))
-    }
-
     private inner class StartButton(context: Context) : View(context) {
-        private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            // Keeps the white window visible over bright tiles and pictures.
+            setShadowLayer(5 * resources.displayMetrics.density, 0f, 0f, 0xB3000000.toInt())
+        }
         private val pane = Path()
 
         override fun drawableStateChanged() {

@@ -706,7 +706,7 @@ class HomeScreenTest {
         shot(a, "start_bar_scrolled") // Smooth scrolling moves on when drawn.
         assertEquals(0, pager.page)
         assertEquals(0, scroll.scrollY)
-        // While editing it ends that. The rest of the bar shields the tiles under it.
+        // While editing it ends that. Beside the button, tiles take their own taps.
         val at = longPress(a, grid.views[1])
         touch(a, MotionEvent.ACTION_UP, at.first, at.second)
         assertTrue(grid.editing)
@@ -715,7 +715,7 @@ class HomeScreenTest {
         val launched = ArrayList<String>()
         grid.onLaunch = { launched += it.tile.label }
         tap(a, 100f, y)
-        assertTrue(launched.isEmpty())
+        assertEquals(1, launched.size)
         // The last tile can be scrolled clear of the bar.
         scroll.scrollTo(0, 100_000)
         val last = grid.views.maxByOrNull { it.bottom }!!

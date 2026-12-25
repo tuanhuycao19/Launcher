@@ -174,7 +174,6 @@ class HomeActivity : Activity(), Apps.Listener {
         pager = Pager(this, start, listPage).apply {
             onScroll = {
                 progress = it
-                startBar.progress = it
                 backdropView.invalidate()
                 grid.invalidateTiles()
             }
@@ -185,6 +184,7 @@ class HomeActivity : Activity(), Apps.Listener {
             save(tiles)
         }, onClosed = ::keepOnlyUsed)
         startBar = StartBar(this, style).apply {
+            elevation = 10 * dp // Stays above the undo message, which shares its place.
             onStart = ::pressStart
             onMenu = ::showStartMenu
         }

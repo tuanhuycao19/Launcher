@@ -61,9 +61,9 @@ class UndoBar(context: Context, private val onUndo: (List<Tile>) -> Unit, privat
             middle.visibility = if (v) INVISIBLE else GONE
             right.layoutParams = if (v) LayoutParams(0, LayoutParams.MATCH_PARENT, 1f) else LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT)
             isClickable = !v // Lets touches through to the Start button.
-            background = if (v) null else GradientDrawable().apply {
-                setColor(0xF7202024.toInt())
-                setStroke((1 * dp).toInt(), 0x40FFFFFF)
+            background = GradientDrawable().apply {
+                setColor(if (v) 0xD9202024.toInt() else 0xF7202024.toInt())
+                if (!v) setStroke((1 * dp).toInt(), 0x40FFFFFF)
             }
         }
 

@@ -188,6 +188,7 @@ class TileGrid(context: Context, private val style: TileStyle) : ViewGroup(conte
         v.bringToFront()
         views.forEach {
             it.animate().cancel()
+            it.resetPivot()
             val on = it === v
             it.animate().rotationX(0f).rotationY(0f).setStartDelay(0).setDuration(180)
                 .scaleX(if (on) 1f else 0.92f).scaleY(if (on) 1f else 0.92f)
@@ -259,11 +260,10 @@ class TileGrid(context: Context, private val style: TileStyle) : ViewGroup(conte
             val before = scroller.scrollY
             if (by != 0) scroller.scrollBy(0, by)
             val delta = scroller.scrollY - before
-            if (delta != 0) {
-                touchY += delta
-                followFinger()
-                reorder()
-            }
+            if (delta == 0) return // Away from the edges; the next finger move checks again.
+            touchY += delta
+            followFinger()
+            reorder()
             postOnAnimation(this)
         }
     }
@@ -317,13 +317,14 @@ class TileGrid(context: Context, private val style: TileStyle) : ViewGroup(conte
                 if (!moved && hypot(ev.x - downX, ev.y - downY) > slop) {
                     moved = true
                     if (dragging == null && pressed != null && pressed === selected) startDrag(pressed!!)
-                    if (dragging != null) {
-                        moved = true
-                        postOnAnimation(autoScroll)
-                    }
+                    if (dragging != null) moved = true // startDrag() cleared it.
                 }
                 followFinger()
                 if (moved) reorder()
+                if (moved && dragging != null) {
+                    removeCallbacks(autoScroll)
+                    postOnAnimation(autoScroll)
+                }
             }
             MotionEvent.ACTION_UP -> {
                 val wasDragging = dragging != null

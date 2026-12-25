@@ -115,9 +115,8 @@ class TileView(context: Context, private val style: TileStyle, tile: Tile) : Vie
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 cameraDistance = 6000 * dp
-                pivotX = width / 2f
-                pivotY = height / 2f
                 animate().cancel()
+                resetPivot() // The entrance effect turns tiles around the screen edge.
                 animate().rotationY((event.x / width - 0.5f) * 18f).rotationX((0.5f - event.y / height) * 18f)
                     .scaleX(0.96f).scaleY(0.96f).setStartDelay(0).setDuration(90).start()
             }

@@ -26,7 +26,9 @@ import java.text.Normalizer
 import java.util.Locale
 import java.util.concurrent.Executors
 
-class AppInfo(val component: ComponentName, val user: UserHandle, userSerial: Long, val label: String) {
+class AppInfo(val info: LauncherActivityInfo, val user: UserHandle, userSerial: Long) {
+    val component: ComponentName = info.componentName
+    val label: String = info.label?.toString() ?: component.packageName
     val packageName: String get() = component.packageName
     val key = "${component.flattenToShortString()}#$userSerial"
     val searchText = fold(label)
@@ -113,7 +115,7 @@ class Apps(private val context: Context) {
             val result = launcherApps.profiles.flatMap { user ->
                 val serial = users.getSerialNumberForUser(user)
                 runCatching { launcherApps.getActivityList(null, user) }.getOrDefault(emptyList()).map {
-                    AppInfo(it.componentName, user, serial, it.label?.toString() ?: it.componentName.packageName)
+                    AppInfo(it, user, serial)
                 }
             }.filter { it.packageName != context.packageName }
                 .sortedWith { a, b ->
@@ -157,9 +159,7 @@ class Apps(private val context: Context) {
     }
 
     private fun loadIcon(app: AppInfo, white: Boolean): Bitmap? {
-        val info: LauncherActivityInfo = launcherApps
-            .resolveActivity(Intent(Intent.ACTION_MAIN).setComponent(app.component), app.user) ?: return null
-        val d: Drawable = info.getIcon(0) ?: return null
+        val d: Drawable = app.info.getIcon(0) ?: return null
         val bmp = Bitmap.createBitmap(iconPx, iconPx, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
         val mono = if (white && Build.VERSION.SDK_INT >= 33 && d is AdaptiveIconDrawable) d.monochrome else null

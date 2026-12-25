@@ -58,7 +58,10 @@ class AppListPage(context: Context, private val style: TileStyle) : FrameLayout(
         setPadding(px(12), 0, px(12), 0)
         setBackgroundColor(0x33FFFFFF)
     }
-    private val column = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+    private val column = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        isFocusableInTouchMode = true // Keeps the search box from taking focus by itself.
+    }
     private val jump = GridLayout(context).apply {
         columnCount = 4
         setPadding(px(18), px(18), px(18), px(18))

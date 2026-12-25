@@ -1,5 +1,6 @@
 package app.glasstile.launcher
 
+import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.Context
 import android.view.MotionEvent
@@ -7,7 +8,7 @@ import android.view.VelocityTracker
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
-import android.widget.OverScroller
+import android.view.animation.DecelerateInterpolator
 import kotlin.math.abs
 
 /** Two side-by-side pages: Start, and the app list one swipe to the left. */
@@ -19,7 +20,7 @@ class Pager(context: Context, start: View, list: View) : ViewGroup(context) {
     var onScroll: (Float) -> Unit = {}
     var onPage: (Int) -> Unit = {}
 
-    private val scroller = OverScroller(context)
+    private var slide: ValueAnimator? = null
     private val config = ViewConfiguration.get(context)
     private var tracker: VelocityTracker? = null
     private var downX = 0f
@@ -47,28 +48,25 @@ class Pager(context: Context, start: View, list: View) : ViewGroup(context) {
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
         val w = r - l
         for (i in 0 until childCount) getChildAt(i).layout(i * w, 0, (i + 1) * w, b - t)
-        if (changed && scroller.isFinished && !dragging) scrollTo(page * w, 0)
+        if (changed && slide?.isRunning != true && !dragging) scrollTo(page * w, 0)
     }
 
     fun show(target: Int, smooth: Boolean = true) {
         val was = page
         page = target
         val to = target * width
-        scroller.forceFinished(true)
+        slide?.cancel()
         if (smooth && width > 0) {
-            scroller.startScroll(scrollX, 0, to - scrollX, 0, 320)
-            postInvalidateOnAnimation()
+            slide = ValueAnimator.ofInt(scrollX, to).apply {
+                duration = 320
+                interpolator = DecelerateInterpolator(2.2f)
+                addUpdateListener { scrollTo(it.animatedValue as Int, 0) }
+                start()
+            }
         } else {
             scrollTo(to, 0)
         }
         if (was != target) onPage(target)
-    }
-
-    override fun computeScroll() {
-        if (scroller.computeScrollOffset()) {
-            scrollTo(scroller.currX, 0)
-            postInvalidateOnAnimation()
-        }
     }
 
     override fun onScrollChanged(l: Int, t: Int, oldl: Int, oldt: Int) {
@@ -82,8 +80,8 @@ class Pager(context: Context, start: View, list: View) : ViewGroup(context) {
             MotionEvent.ACTION_DOWN -> {
                 begin(ev)
                 // Catch a page that is still sliding.
-                dragging = !scroller.isFinished && abs(scroller.finalX - scrollX) > config.scaledTouchSlop
-                if (dragging) scroller.forceFinished(true)
+                dragging = slide?.isRunning == true && abs(page * width - scrollX) > config.scaledTouchSlop
+                if (dragging) slide?.cancel()
             }
             MotionEvent.ACTION_MOVE -> maybeDrag(ev)
         }

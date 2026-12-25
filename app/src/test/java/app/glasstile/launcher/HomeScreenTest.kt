@@ -82,6 +82,8 @@ class HomeScreenTest {
     private fun shot(a: Activity, name: String): Bitmap {
         val v = a.window.decorView
         val b = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888)
+        v.draw(Canvas(b)) // The first draw requests the icons.
+        settle(16)
         v.draw(Canvas(b))
         val f = File("build/screens/$name.png").apply { parentFile!!.mkdirs() }
         f.outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
@@ -130,14 +132,14 @@ class HomeScreenTest {
         assertEquals(12, grid.views.size)
         assertNotNull(Backdrop.get(a).sharp)
         NotificationTiles.publish(
-            mapOf(("com.example.app9" to Process.myUserHandle()) to LiveInfo(3, "Lan", "Tối nay đi ăn không?")),
+            mapOf(("com.example.app5" to Process.myUserHandle()) to LiveInfo(3, "Lan", "Tối nay đi ăn không?")),
         )
         settle(100)
-        val zalo = grid.views.first { it.tile.label == "Zalo" }
-        zalo.flip()
+        val live = grid.views.first { it.tile.label == "Ảnh" }
+        live.flip()
         settle()
         shot(a, "start")
-        assertTrue(zalo.contentDescription.contains("Lan"))
+        assertTrue(live.contentDescription.contains("Lan"))
     }
 
     @Test

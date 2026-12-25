@@ -242,4 +242,157 @@ class HomeScreenTest {
         assertEquals(255, red(395))
         assertTrue(red(200) in 90..165)
     }
+
+    private fun longPress(a: Activity, v: View): Pair<Float, Float> {
+        val at = center(v)
+        touch(a, MotionEvent.ACTION_DOWN, at.first, at.second)
+        settle(700)
+        return at
+    }
+
+    /** Continues a long press as a drag, rests at the end, and lets go. */
+    private fun dragTo(a: Activity, from: Pair<Float, Float>, to: Pair<Float, Float>, shot: String? = null) {
+        for (i in 1..15) {
+            touch(a, MotionEvent.ACTION_MOVE, from.first + (to.first - from.first) * i / 15, from.second + (to.second - from.second) * i / 15)
+        }
+        shot?.let { shot(a, it) }
+        touch(a, MotionEvent.ACTION_UP, to.first, to.second)
+        settle()
+    }
+
+    @Test
+    fun folderCanBeMadeOpenedReorderedAndEmptied() {
+        val a = home().get()
+        val grid = find<TileGrid>(a)
+        val names = { grid.snapshot().map { it.label } }
+        val maps = grid.views[2]
+        val photos = grid.views[1]
+        dragTo(a, longPress(a, maps), center(photos), "folder_merge")
+        val folder = grid.views[1]
+        assertTrue(folder.tile.isFolder)
+        assertEquals(listOf("Ảnh", "Bản đồ"), folder.tile.children.map { it.label })
+        assertEquals(11, grid.views.size)
+        // A third one joins the closed folder.
+        dragTo(a, longPress(a, grid.views[2]), center(folder))
+        assertEquals(listOf("Ảnh", "Bản đồ", "Cài đặt"), folder.tile.children.map { it.label })
+        assertEquals(grid.snapshot(), Prefs(a).tiles)
+        @Suppress("DEPRECATION") a.onBackPressed()
+        assertFalse(grid.editing)
+        settle()
+
+        center(folder).let { tap(a, it.first, it.second) }
+        settle()
+        assertTrue(grid.folderOpen)
+        shot(a, "folder_open")
+
+        // Drag a tile out of the band, onto the clock's place at the top.
+        fun kid(name: String) = all(a.window.decorView).filterIsInstance<TileView>().first { it.tile.label == name }
+        val top = center(grid.views[0])
+        dragTo(a, longPress(a, kid("Cài đặt")), top)
+        assertEquals("Cài đặt", names().first())
+        assertEquals(2, grid.snapshot().first { it.isFolder }.children.size)
+        dragTo(a, longPress(a, kid("Bản đồ")), center(grid.views.first { it.tile.label == "Đồng hồ" && it.tile.key == Tile.CLOCK }))
+        // One tile left: the folder dissolves and nothing is lost.
+        assertFalse(grid.folderOpen)
+        assertTrue(grid.snapshot().none { it.isFolder })
+        assertEquals(12, grid.snapshot().size)
+        assertEquals(grid.snapshot(), Prefs(a).tiles)
+    }
+
+    @Test
+    fun unpinningAFolderKeepsItsTiles() {
+        val a = home().get()
+        val grid = find<TileGrid>(a)
+        dragTo(a, longPress(a, grid.views[2]), center(grid.views[1]))
+        val f = grid.views[1]
+        val p = IntArray(2)
+        grid.getLocationInWindow(p)
+        tap(a, p[0] + f.right - 4f, p[1] + f.top.toFloat())
+        assertEquals(12, grid.snapshot().size)
+        assertTrue(grid.snapshot().none { it.isFolder })
+    }
+
+    @Test
+    fun liftingRightAfterLongPressEndsTheDrag() {
+        val a = home().get()
+        val grid = find<TileGrid>(a)
+        val before = grid.snapshot()
+        val at = longPress(a, grid.views[1])
+        touch(a, MotionEvent.ACTION_UP, at.first, at.second)
+        // Scrolling elsewhere must not carry the first tile along.
+        val (x, y) = center(grid.views[4])
+        swipe(a, x, y, x, y - 300)
+        assertEquals(before, grid.snapshot())
+        shot(a, "edit_buttons")
+    }
+
+    @Test
+    fun pullingDownOpensSearchAndCanBeTurnedOff() {
+        val a = home().get()
+        val launched = ArrayList<String>()
+        find<TileGrid>(a).onLaunch = { launched += it.tile.label }
+        val pager = find<Pager>(a)
+        Prefs(a).swipeSearch = false
+        swipe(a, 300f, 700f, 310f, 1300f)
+        assertEquals(0, pager.page)
+        Prefs(a).swipeSearch = true
+        swipe(a, 300f, 700f, 310f, 1300f)
+        assertEquals(1, pager.page)
+        assertTrue(find<android.widget.EditText>(a).isFocused)
+        assertTrue(launched.isEmpty())
+    }
+
+    @Test
+    fun appMenuOpensFromTheList() {
+        val a = home().get()
+        val grid = find<TileGrid>(a)
+        val v = grid.views[1]
+        grid.onMenu(v)
+        settle()
+        val popup = shadowOf(RuntimeEnvironment.getApplication()).latestPopupWindow
+        assertTrue(popup.isShowing)
+        val texts = all(popup.contentView).filterIsInstance<android.widget.TextView>().map { it.text.toString() }
+        assertEquals(listOf("Thông tin ứng dụng", "Gỡ cài đặt"), texts) // Already pinned.
+    }
+
+    @Test
+    fun backupRoundTripRestoresLayoutAndLook() {
+        val c = home()
+        val p = Prefs(context)
+        val shortcut = Tile(Tile.shortcutKey(ShortcutId("com.x", "a/b#1", 0)), "Tab mới", TileSize.SMALL)
+        assertEquals(ShortcutId("com.x", "a/b#1", 0), ShortcutId.parse(shortcut))
+        val layout = listOf(p.tiles!![0], Tile.folder("Hay dùng", TileSize.WIDE, listOf(p.tiles!![1], shortcut)))
+        p.tiles = layout
+        p.columns = 6
+        p.accent = 0xFFD80073.toInt()
+        p.background = Background.PICTURE
+        val bytes = java.io.ByteArrayOutputStream().also {
+            Bitmap.createBitmap(20, 40, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.JPEG, 90, it)
+        }.toByteArray()
+        Backdrop.pictureFile(context).writeBytes(bytes)
+        val text = Backup.create(context, p)
+
+        c.pause().stop()
+        p.store.edit().clear().commit()
+        Backdrop.pictureFile(context).delete()
+        Backup.parse(text)!!.restore(context, p)
+        assertEquals(layout, p.tiles)
+        assertEquals(6, p.columns)
+        assertEquals(0xFFD80073.toInt(), p.accent)
+        assertEquals(Background.PICTURE, p.background)
+        assertTrue(bytes.contentEquals(Backdrop.pictureFile(context).readBytes()))
+        c.start().resume()
+        settle()
+        assertEquals(layout, find<TileGrid>(c.get()).snapshot())
+
+        assertEquals(null, Backup.parse("not json"))
+        assertEquals(null, Backup.parse("""{"format":"glass-tiles-backup","version":1,"settings":{},"tiles":[{"key":"x"}]}"""))
+    }
+
+    @Test
+    fun uninstallPrunesFoldersToo() {
+        val t = { k: String -> Tile(k, k, TileSize.SMALL) }
+        val tiles = listOf(t("a"), Tile.folder("f", TileSize.MEDIUM, listOf(t("b"), t("c"))), t("d"))
+        assertEquals(listOf(t("a"), t("c"), t("d")), tiles.prune { it.key == "b" })
+    }
 }

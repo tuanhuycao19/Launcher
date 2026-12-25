@@ -1,10 +1,12 @@
 package app.glasstile.launcher
 
+import android.app.ActivityOptions
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.LauncherActivityInfo
 import android.content.pm.LauncherApps
+import android.content.pm.ShortcutInfo
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -21,6 +23,7 @@ import android.provider.MediaStore
 import android.provider.Settings
 import android.provider.Telephony
 import android.telecom.TelecomManager
+import android.view.View
 import java.text.Collator
 import java.text.Normalizer
 import java.util.Locale
@@ -81,7 +84,11 @@ class Apps(private val context: Context) {
             reload()
         }
 
-        override fun onPackageAdded(packageName: String, user: UserHandle) = reload()
+        override fun onPackageAdded(packageName: String, user: UserHandle) {
+            clearIcons() // Retry icons that failed while the app was missing.
+            reload()
+        }
+
         override fun onPackageChanged(packageName: String, user: UserHandle) {
             clearIcons()
             reload()
@@ -140,16 +147,27 @@ class Apps(private val context: Context) {
     }
 
     /** The icon, or null while it loads ([Listener.onIconLoaded] follows). */
-    fun icon(app: AppInfo): Bitmap? {
-        icons[app.key]?.let { return it }
-        if (!worker.isShutdown && pending.add(app.key)) {
+    fun icon(app: AppInfo): Bitmap? = cachedIcon(app.key) { app.info.getIcon(0) }
+
+    /** Same for anything that can be pinned, except folders. */
+    fun icon(tile: Tile): Bitmap? {
+        val id = ShortcutId.parse(tile) ?: return find(tile.key)?.let(::icon)
+        return cachedIcon(tile.key) {
+            val info = queryShortcuts(id.packageName, userOf(id.userSerial), listOf(id.id)).firstOrNull()
+            info?.let { launcherApps.getShortcutIconDrawable(it, context.resources.displayMetrics.densityDpi) }
+        }
+    }
+
+    private fun cachedIcon(key: String, load: () -> Drawable?): Bitmap? {
+        icons[key]?.let { return it }
+        if (!worker.isShutdown && pending.add(key)) {
             val epoch = iconEpoch
             val white = whiteIcons
             worker.execute {
-                val bmp = runCatching { loadIcon(app, white) }.getOrNull() ?: return@execute
+                val bmp = runCatching { load()?.let { render(it, white) } }.getOrNull() ?: return@execute
                 main.post {
                     if (epoch == iconEpoch) {
-                        icons[app.key] = bmp
+                        icons[key] = bmp
                         listener?.onIconLoaded()
                     }
                 }
@@ -158,8 +176,7 @@ class Apps(private val context: Context) {
         return null
     }
 
-    private fun loadIcon(app: AppInfo, white: Boolean): Bitmap? {
-        val d: Drawable = app.info.getIcon(0) ?: return null
+    private fun render(d: Drawable, white: Boolean): Bitmap {
         val bmp = Bitmap.createBitmap(iconPx, iconPx, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
         val mono = if (white && Build.VERSION.SDK_INT >= 33 && d is AdaptiveIconDrawable) d.monochrome else null
@@ -177,10 +194,50 @@ class Apps(private val context: Context) {
         return bmp
     }
 
-    fun launch(app: AppInfo, source: android.view.View): Boolean = runCatching {
-        val opts = android.app.ActivityOptions.makeScaleUpAnimation(source, 0, 0, source.width, source.height)
+    fun launch(app: AppInfo, source: View): Boolean = runCatching {
+        val opts = ActivityOptions.makeScaleUpAnimation(source, 0, 0, source.width, source.height)
         launcherApps.startMainActivity(app.component, app.user, null, opts.toBundle())
     }.isSuccess
+
+    // ---- Shortcuts (Android shares them with the default launcher only) ------------------------
+
+    private fun userOf(serial: Long): UserHandle = users.getUserForSerialNumber(serial) ?: Process.myUserHandle()
+
+    private fun queryShortcuts(packageName: String, user: UserHandle, ids: List<String>?): List<ShortcutInfo> {
+        val q = LauncherApps.ShortcutQuery().setPackage(packageName).setQueryFlags(
+            LauncherApps.ShortcutQuery.FLAG_MATCH_DYNAMIC or LauncherApps.ShortcutQuery.FLAG_MATCH_MANIFEST or
+                if (ids != null) LauncherApps.ShortcutQuery.FLAG_MATCH_PINNED else 0,
+        )
+        if (ids != null) q.setShortcutIds(ids)
+        return runCatching { launcherApps.getShortcuts(q, user) }.getOrNull().orEmpty()
+    }
+
+    /** What an app offers on a long press, as small tiles ready to pin. */
+    fun shortcuts(app: AppInfo): List<Tile> {
+        if (!launcherApps.hasShortcutHostPermission()) return emptyList()
+        return queryShortcuts(app.packageName, app.user, null).filter { it.isEnabled }
+            .sortedWith(compareBy({ !it.isDeclaredInManifest }, { it.rank })).take(6).map {
+                val id = ShortcutId(it.`package`, it.id, users.getSerialNumberForUser(app.user))
+                Tile(Tile.shortcutKey(id), (it.shortLabel ?: it.id).toString(), TileSize.MEDIUM)
+            }
+    }
+
+    fun launchShortcut(tile: Tile, source: View): Boolean = runCatching {
+        val id = ShortcutId.parse(tile)!!
+        val opts = ActivityOptions.makeScaleUpAnimation(source, 0, 0, source.width, source.height)
+        launcherApps.startShortcut(id.packageName, id.id, null, opts.toBundle(), userOf(id.userSerial))
+    }.isSuccess
+
+    /** Tells Android which shortcuts are on Start, so that they keep working. */
+    fun syncPins(before: List<Tile>, after: List<Tile>) {
+        fun ids(l: List<Tile>) = l.flatten().mapNotNull(ShortcutId::parse).groupBy { it.packageName to it.userSerial }
+        val old = ids(before)
+        val new = ids(after)
+        for (k in old.keys + new.keys) {
+            if (old[k]?.toSet() == new[k]?.toSet()) continue
+            runCatching { launcherApps.pinShortcuts(k.first, new[k].orEmpty().map { it.id }, userOf(k.second)) }
+        }
+    }
 
     fun showInfo(app: AppInfo) {
         runCatching { launcherApps.startAppDetailsActivity(app.component, app.user, null, null) }

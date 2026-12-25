@@ -13,11 +13,12 @@ android {
         applicationId = "app.glasstile.launcher"
         minSdk = 28
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.1"
+        versionCode = 3
+        versionName = "1.2"
     }
 
-    // Play Protect refuses to install sideloaded apps that declare a notification listener, so only
+    // Play Protect refuses to install sideloaded apps that declare a notification listener or an
+    // accessibility service, so only
     // "live" has it. "live" has to be installed with adb.
     flavorDimensions += "tiles"
     productFlavors {
@@ -54,7 +55,10 @@ android {
     kotlinOptions { jvmTarget = "17" }
     testOptions {
         unitTests.isIncludeAndroidResources = true
-        unitTests.all { it.timeout.set(Duration.ofMinutes(5)) }
+        unitTests.all {
+            it.timeout.set(Duration.ofMinutes(5))
+            it.maxParallelForks = 2
+        }
     }
 }
 

@@ -5,14 +5,18 @@ Android launcher (9.0+) theo phong cách Windows Phone, với các ô vuông tro
 - **Start**: ô nhỏ / vừa / rộng, cuộn dọc. Nhấn giữ một ô để kéo, đổi cỡ, bỏ ghim.
 - **Danh sách ứng dụng**: vuốt sang trái; tìm không cần dấu; chạm chữ cái để nhảy nhanh.
 - **Ô động**: số thông báo và nội dung mới nhất (chỉ có ở bản `live`, xem bên dưới; dữ liệu không rời máy).
+- **Thư mục**: thả một ô vào giữa ô khác để gộp; chạm để mở tại chỗ; chạm tên để đổi.
+- **Lối tắt**: nhấn giữ ứng dụng trong danh sách, bấm + để ghim lối tắt thành ô (cần là launcher mặc định).
+- **Cử chỉ**: vuốt xuống trên Start để tìm kiếm; chạm đúp chỗ trống để khóa màn hình (chỉ bản `live`, cần quyền Trợ năng).
+- **Sao lưu**: lưu và khôi phục bố cục, cài đặt, ảnh nền bằng một file JSON.
 - **Cài đặt**: nhấn giữ chỗ trống trên Start, hoặc nút ⋯ ở danh sách ứng dụng.
 
 ## Build
 
 `./gradlew assembleRelease` → `app/build/outputs/apk/`
 
-- `standard`: bản cài thường, không đọc thông báo.
-- `live`: có ô động. Play Protect chặn cài trực tiếp các app đọc thông báo, nên phải cài qua máy tính: `adb install -r GlassTiles-live-adb.apk`.
+- `standard`: bản cài thường, không đọc thông báo và không dùng Trợ năng.
+- `live`: thêm ô động và chạm đúp để khóa. Play Protect chặn cài trực tiếp các app có hai quyền này, nên phải cài qua máy tính: `adb install -r GlassTiles-live-adb.apk`.
 
 GitHub Actions cũng build mỗi lần push: tab **Actions** → lần chạy mới nhất → **Artifacts** → `GlassTiles-apk`.
 

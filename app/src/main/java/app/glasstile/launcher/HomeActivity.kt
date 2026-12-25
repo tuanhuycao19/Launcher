@@ -21,7 +21,6 @@ import android.view.WindowInsets
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.PopupMenu
-import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 
@@ -32,7 +31,7 @@ class HomeActivity : Activity(), Apps.Listener {
     private lateinit var style: TileStyle
     private lateinit var backdropView: BackdropView
     private lateinit var grid: TileGrid
-    private lateinit var start: ScrollView
+    private lateinit var start: StartScroll
     private lateinit var listPage: AppListPage
     private lateinit var pager: Pager
     private var progress = 0f
@@ -87,7 +86,7 @@ class HomeActivity : Activity(), Apps.Listener {
         backdrop.addListener(onBackdrop)
         apps.listener = this
         apps.start()
-        NotificationTiles.onChange = { grid.views.forEach { it.refresh() } }
+        NotificationTiles.onChange = { grid.refresh() }
         askToBeDefaultOnce()
     }
 
@@ -98,7 +97,8 @@ class HomeActivity : Activity(), Apps.Listener {
             columns = prefs.columns
             setTiles(prefs.tiles.orEmpty())
             onLaunch = ::launchTile
-            onEdited = { prefs.tiles = it }
+            onEdited = ::save
+            onMenu = { v -> v.app?.let { showAppMenu(it, v) } }
             onEditModeChanged = { pager.locked = it }
             onEmptyLongPress = ::showStartMenu
         }
@@ -119,7 +119,15 @@ class HomeActivity : Activity(), Apps.Listener {
                 LinearLayout.LayoutParams((60 * dp).toInt(), (56 * dp).toInt()).apply { gravity = Gravity.END },
             )
         }
-        start = ScrollView(this).apply {
+        start = StartScroll(this).apply {
+            canPull = { prefs.swipeSearch && !grid.editing && pager.page == 0 && progress == 0f }
+            onPullDown = {
+                pager.show(1)
+                listPage.openSearch()
+            }
+            onDoubleTap = { x, y ->
+                if (!grid.editing && pager.page == 0 && !grid.hasTileAt(x, y + scrollY - paddingTop)) LockService.lock()
+            }
             isFillViewport = true
             isVerticalScrollBarEnabled = false
             clipToPadding = false
@@ -129,14 +137,7 @@ class HomeActivity : Activity(), Apps.Listener {
         }
         listPage = AppListPage(this, style).apply {
             onLaunch = { app, v -> launch(app, v) }
-            isPinned = { app -> grid.views.any { it.tile.key == app.key } }
-            onPin = ::pin
-            onUninstall = { app ->
-                startSafely(
-                    Intent(Intent.ACTION_DELETE, Uri.fromParts("package", app.packageName, null))
-                        .putExtra(Intent.EXTRA_USER, app.user),
-                )
-            }
+            onMenu = ::showAppMenu
             onSettings = ::openSettings
         }
         pager = Pager(this, start, listPage).apply {
@@ -182,7 +183,12 @@ class HomeActivity : Activity(), Apps.Listener {
         grid.columns = prefs.columns
         apps.whiteIcons = prefs.whiteIcons
         backdrop.update(prefs)
-        grid.views.forEach { it.refresh() }
+        val saved = prefs.tiles
+        if (saved != null && saved != grid.snapshot()) { // A backup was restored.
+            apps.syncPins(emptyList(), saved)
+            grid.setTiles(saved)
+        }
+        grid.refresh()
         listPage.refreshIcons()
         grid.playEntrance(start.scrollY, start.height)
         grid.postDelayed(flipper, 2500)
@@ -193,6 +199,7 @@ class HomeActivity : Activity(), Apps.Listener {
         unregisterReceiver(ticker)
         grid.removeCallbacks(flipper)
         grid.exitEdit()
+        grid.closeFolder(animate = false)
         pager.show(0, smooth = false)
     }
 
@@ -218,6 +225,7 @@ class HomeActivity : Activity(), Apps.Listener {
         super.onNewIntent(intent)
         if (!intent.hasCategory(Intent.CATEGORY_HOME)) return
         grid.exitEdit()
+        grid.closeFolder()
         val visible = hasWindowFocus() || resumed
         pager.show(0, smooth = visible)
         if (visible) start.smoothScrollTo(0, 0) else start.scrollTo(0, 0)
@@ -228,6 +236,7 @@ class HomeActivity : Activity(), Apps.Listener {
         when {
             grid.editing -> grid.exitEdit()
             pager.page == 1 -> if (!listPage.back()) pager.show(0)
+            grid.folderOpen -> grid.closeFolder()
             else -> start.smoothScrollTo(0, 0) // A home screen never closes.
         }
     }
@@ -240,7 +249,8 @@ class HomeActivity : Activity(), Apps.Listener {
             prefs.tiles = tiles
             grid.setTiles(tiles)
         }
-        grid.views.forEach { it.refresh() }
+        apps.syncPins(emptyList(), prefs.tiles.orEmpty())
+        grid.refresh()
         listPage.rebuild()
     }
 
@@ -251,7 +261,22 @@ class HomeActivity : Activity(), Apps.Listener {
 
     override fun onPackageRemoved(packageName: String, user: UserHandle) {
         val serial = getSystemService(android.os.UserManager::class.java).getSerialNumberForUser(user)
-        grid.removeWhere { it.key.startsWith("$packageName/") && it.key.endsWith("#$serial") }
+        val before = grid.snapshot()
+        val after = before.prune {
+            val shortcut = ShortcutId.parse(it)
+            if (shortcut != null) shortcut.packageName == packageName && shortcut.userSerial == serial
+            else it.key.startsWith("$packageName/") && it.key.endsWith("#$serial")
+        }
+        if (after != before) {
+            grid.setTiles(after)
+            save(after)
+        }
+    }
+
+    /** Stores the layout and keeps Android's list of pinned shortcuts in step. */
+    private fun save(tiles: List<Tile>) {
+        apps.syncPins(prefs.tiles.orEmpty(), tiles)
+        prefs.tiles = tiles
     }
 
     private fun launchTile(v: TileView) {
@@ -259,23 +284,54 @@ class HomeActivity : Activity(), Apps.Listener {
             startSafely(Intent(AlarmClock.ACTION_SHOW_ALARMS))
             return
         }
+        if (v.tile.isShortcut) {
+            if (!apps.launchShortcut(v.tile, v)) toast(getString(R.string.cannot_open_shortcut))
+            return
+        }
         val app = v.app
-        if (app == null) toast(getString(R.string.cannot_open)) else launch(app, v)
+        when {
+            app != null -> launch(app, v)
+            // Typically a tile from a backup: offer the store page.
+            apps.loaded -> startSafely(Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=" + v.tile.key.substringBefore('/'))))
+        }
     }
 
     private fun launch(app: AppInfo, v: View) {
         if (!apps.launch(app, v)) toast(getString(R.string.cannot_open))
     }
 
-    private fun pin(app: AppInfo) {
-        grid.add(Tile(app.key, app.label, TileSize.MEDIUM))
-        prefs.tiles = grid.views.map { it.tile }
-        toast(getString(R.string.pinned, app.label))
+    private fun pin(tile: Tile) {
+        grid.add(tile)
+        save(grid.snapshot())
+        toast(getString(R.string.pinned, tile.label))
     }
 
     private fun refreshClock() = grid.views.forEach { if (it.tile.key == Tile.CLOCK) it.invalidate() }
 
     // ---- Menus --------------------------------------------------------------------------------
+
+    private fun showAppMenu(app: AppInfo, anchor: View) {
+        val pinned = grid.snapshot().flatten().map { it.key }.toSet()
+        val menu = AppMenu(this)
+        val shortcuts = apps.shortcuts(app)
+        for (s in shortcuts) {
+            menu.item(s.label, onPin = if (s.key in pinned) null else ({ pin(s) })) {
+                if (!apps.launchShortcut(s, anchor)) toast(getString(R.string.cannot_open_shortcut))
+            }
+        }
+        if (shortcuts.isNotEmpty()) menu.separator()
+        if (app.key !in pinned) menu.item(getString(R.string.pin)) { pin(Tile(app.key, app.label, TileSize.MEDIUM)) }
+        menu.item(getString(R.string.app_info)) { apps.showInfo(app) }
+        menu.item(getString(R.string.uninstall)) {
+            startSafely(
+                Intent(Intent.ACTION_DELETE, Uri.fromParts("package", app.packageName, null))
+                    .putExtra(Intent.EXTRA_USER, app.user),
+            )
+        }
+        val p = IntArray(2)
+        anchor.getLocationInWindow(p)
+        menu.show(window.decorView, p[0] + (16 * dp).toInt(), p[1], p[1] + anchor.height)
+    }
 
     private fun showStartMenu() {
         val anchor = View(this)
@@ -287,7 +343,7 @@ class HomeActivity : Activity(), Apps.Listener {
         if (grid.views.none { it.tile.key == Tile.CLOCK }) {
             menu.menu.add(R.string.add_clock).setOnMenuItemClickListener {
                 grid.add(Tile(Tile.CLOCK, getString(R.string.clock), TileSize.WIDE))
-                prefs.tiles = grid.views.map { it.tile }
+                save(grid.snapshot())
                 true
             }
         }

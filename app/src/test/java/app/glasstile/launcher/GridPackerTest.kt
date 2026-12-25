@@ -32,4 +32,11 @@ class GridPackerTest {
             }
         }
     }
+
+    @Test
+    fun folderBandNeverCutsThroughATile() {
+        // The small folder ends at row 1, but its medium neighbour reaches row 2.
+        val sizes = listOf(SMALL, MEDIUM, WIDE)
+        assertEquals(2, GridPacker.rowBelow(GridPacker.pack(sizes, 4), sizes, 0))
+    }
 }

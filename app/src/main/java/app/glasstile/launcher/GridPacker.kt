@@ -44,4 +44,13 @@ object GridPacker {
             found
         }
     }
+
+    /** The first row boundary at or below tile [index] that cuts through no other tile. */
+    fun rowBelow(cells: List<Cell>, sizes: List<TileSize>, index: Int): Int {
+        var row = cells[index].row + sizes[index].h
+        while (true) {
+            val cut = cells.indices.filter { cells[it].row < row && cells[it].row + sizes[it].h > row }
+            row = cut.maxOfOrNull { cells[it].row + sizes[it].h } ?: return row
+        }
+    }
 }

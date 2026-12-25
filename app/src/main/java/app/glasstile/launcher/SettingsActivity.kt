@@ -1,6 +1,7 @@
 package app.glasstile.launcher
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.app.WallpaperManager
 import android.content.Context
 import android.content.Intent
@@ -8,6 +9,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Typeface
+import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
 import android.view.Gravity
@@ -28,6 +30,7 @@ class SettingsActivity : Activity() {
     private lateinit var preview: Preview
     private lateinit var defaultButton: TextView
     private var notifButton: TextView? = null
+    private var lockButton: TextView? = null
     private val light = Typeface.create("sans-serif-light", Typeface.NORMAL)
     private val onBackdrop: () -> Unit = { preview.invalidate() }
 
@@ -81,6 +84,7 @@ class SettingsActivity : Activity() {
         notifButton?.setText(
             if (NotificationTiles.isEnabled(this)) R.string.notif_access_on else R.string.notif_access,
         )
+        lockButton?.setText(if (LockService.isEnabled(this)) R.string.lock_on else R.string.lock_off)
     }
 
     private fun build() {
@@ -107,6 +111,31 @@ class SettingsActivity : Activity() {
         button(R.string.bg_system) { setBackground(Background.SYSTEM) }
         button(R.string.bg_apply) { applyToSystem() }
 
+        header(R.string.gestures)
+        toggle(R.string.swipe_search, prefs.swipeSearch) { prefs.swipeSearch = it }
+        if (resources.getBoolean(R.bool.live_tiles)) {
+            lockButton = button(R.string.lock_off) { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+            text(getString(R.string.lock_note), 13f, 0xB3FFFFFF.toInt()).setPadding(0, px(6), 0, 0)
+        }
+
+        header(R.string.backup)
+        button(R.string.backup_save) {
+            val day = java.time.LocalDate.now()
+            @Suppress("DEPRECATION")
+            startActivityForResult(
+                Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                    .setType("application/json").putExtra(Intent.EXTRA_TITLE, "glass-tiles-$day.json"),
+                SAVE,
+            )
+        }
+        button(R.string.backup_restore) {
+            // Not every file manager knows the JSON type, so show all files.
+            @Suppress("DEPRECATION")
+            startActivityForResult(
+                Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), RESTORE,
+            )
+        }
+
         header(R.string.system)
         defaultButton = button(R.string.set_default) { requestHomeRole() }
         if (resources.getBoolean(R.bool.live_tiles)) {
@@ -132,7 +161,46 @@ class SettingsActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         val uri = data?.data
-        if (requestCode != PICK || resultCode != RESULT_OK || uri == null) return
+        if (resultCode != RESULT_OK || uri == null) return
+        when (requestCode) {
+            PICK -> importPicture(uri)
+            SAVE -> saveBackup(uri)
+            RESTORE -> readBackup(uri)
+        }
+    }
+
+    private fun saveBackup(uri: Uri) = thread {
+        val ok = runCatching {
+            val text = Backup.create(this, prefs)
+            contentResolver.openOutputStream(uri, "wt")!!.use { it.write(text.toByteArray()) }
+        }.isSuccess
+        runOnUiThread { toast(if (ok) R.string.backup_saved else R.string.backup_failed) }
+    }
+
+    private fun readBackup(uri: Uri) = thread {
+        val backup = runCatching {
+            contentResolver.openInputStream(uri)!!.use { Backup.parse(it.readBytes().decodeToString()) }
+        }.getOrNull()
+        runOnUiThread {
+            when {
+                isFinishing || isDestroyed -> Unit
+                backup == null -> toast(R.string.backup_invalid)
+                else -> AlertDialog.Builder(this)
+                    .setMessage(getString(R.string.backup_confirm, backup.tiles.size))
+                    .setPositiveButton(R.string.backup_replace) { _, _ -> applyBackup(backup) }
+                    .setNegativeButton(android.R.string.cancel, null).show()
+            }
+        }
+    }
+
+    private fun applyBackup(backup: Backup) {
+        if (runCatching { backup.restore(this, prefs) }.isFailure) return toast(R.string.backup_failed)
+        backdrop.update(prefs)
+        toast(R.string.backup_restored)
+        recreate()
+    }
+
+    private fun importPicture(uri: Uri) {
         thread {
             val ok = Backdrop.importPicture(applicationContext, uri)
             runOnUiThread { if (ok) setBackground(Background.PICTURE) else toast(R.string.bg_failed) }
@@ -281,6 +349,8 @@ class SettingsActivity : Activity() {
 
     private companion object {
         const val PICK = 2
+        const val SAVE = 3
+        const val RESTORE = 4
 
         /** Windows Phone 8 accents, plus white and black for clear or smoked glass. */
         val ACCENTS = listOf(

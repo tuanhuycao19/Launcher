@@ -36,4 +36,23 @@
     <string name="is_default">Đang là launcher mặc định ✓</string>
     <string name="notif_access">Ô động: bật quyền đọc thông báo</string>
     <string name="notif_access_on">Ô động: đã bật ✓</string>
+    <string name="cannot_open_shortcut">Không mở được lối tắt. Glass Tiles cần là launcher mặc định.</string>
+    <string name="folder">Thư mục</string>
+    <string name="rename_folder">Đổi tên thư mục</string>
+    <string name="gestures">cử chỉ</string>
+    <string name="swipe_search">Vuốt xuống trên Start để tìm ứng dụng</string>
+    <string name="lock_service">Glass Tiles – chạm đúp để khóa</string>
+    <string name="lock_description">Khóa màn hình khi bạn chạm đúp vào chỗ trống trên Start. Dịch vụ này không đọc nội dung màn hình và không theo dõi thao tác của bạn.</string>
+    <string name="lock_off">Chạm đúp để khóa: bật trong Trợ năng</string>
+    <string name="lock_on">Chạm đúp để khóa: đã bật ✓</string>
+    <string name="lock_note">Một số ứng dụng ngân hàng từ chối chạy khi có ứng dụng ngoài Play Store dùng quyền Trợ năng. Nếu gặp, hãy tắt mục này.</string>
+    <string name="backup">sao lưu</string>
+    <string name="backup_save">Lưu bố cục và cài đặt ra file</string>
+    <string name="backup_restore">Khôi phục từ file</string>
+    <string name="backup_saved">Đã lưu bản sao lưu</string>
+    <string name="backup_failed">Không đọc hoặc ghi được file</string>
+    <string name="backup_invalid">File này không phải bản sao lưu Glass Tiles</string>
+    <string name="backup_confirm">Thay bố cục và cài đặt hiện tại bằng bản sao lưu có %1$d ô?</string>
+    <string name="backup_replace">Thay thế</string>
+    <string name="backup_restored">Đã khôi phục</string>
 </resources>

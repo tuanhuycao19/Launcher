@@ -1,24 +1,34 @@
 package app.glasstile.launcher
 
 import android.annotation.SuppressLint
+import android.app.AlertDialog
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Rect
+import android.graphics.Typeface
+import android.text.InputType
+import android.text.TextUtils
+import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.animation.DecelerateInterpolator
+import android.widget.EditText
 import android.widget.ScrollView
+import android.widget.TextView
 import kotlin.math.abs
 import kotlin.math.hypot
 
 /**
- * The Start screen's tiles. Long-pressing one enters edit mode: drag to move, and use the two
- * round buttons on the selected tile to unpin or resize it.
+ * The Start screen's tiles. Long-pressing one enters edit mode: drag to move, or use the round
+ * buttons on the selected tile to unpin it, resize it or open its menu.
+ *
+ * Dropping an app on the middle of another makes a folder. An open folder shows its tiles in a
+ * band below it; tiles can be dragged into and out of that band.
  */
 @SuppressLint("ViewConstructor")
 class TileGrid(context: Context, private val style: TileStyle) : ViewGroup(context) {
@@ -31,10 +41,29 @@ class TileGrid(context: Context, private val style: TileStyle) : ViewGroup(conte
         }
     var onLaunch: (TileView) -> Unit = {}
     var onEdited: (List<Tile>) -> Unit = {}
+    var onMenu: (TileView) -> Unit = {}
     var onEmptyLongPress: () -> Unit = {}
     var onEditModeChanged: (Boolean) -> Unit = {}
 
+    /** Tiles directly on Start. */
     val views = ArrayList<TileView>()
+
+    /** Tiles of the open folder. */
+    private val kids = ArrayList<TileView>()
+    private var openFolder: TileView? = null
+    val folderOpen get() = openFolder != null
+    private val all get() = views + kids
+    private val band = Rect()
+    private val title = TextView(context).apply {
+        textSize = 20f
+        typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+        setTextColor(Color.WHITE)
+        gravity = Gravity.CENTER_VERTICAL
+        isSingleLine = true
+        ellipsize = TextUtils.TruncateAt.END
+        visibility = GONE
+        setOnClickListener { renameFolder() }
+    }
     var editing = false
         private set
     private var selected: TileView? = null
@@ -59,6 +88,11 @@ class TileGrid(context: Context, private val style: TileStyle) : ViewGroup(conte
     private var lastSwapX = 0f
     private var lastSwapY = 0f
 
+    /** Where the dragged tile goes once the finger rests there or lets go. */
+    private data class Place(val inFolder: Boolean, val index: Int)
+    private var plan: Place? = null
+    private var mergeTarget: TileView? = null
+
     init {
         clipChildren = false
         clipToPadding = false
@@ -67,13 +101,27 @@ class TileGrid(context: Context, private val style: TileStyle) : ViewGroup(conte
             if (!editing) onEmptyLongPress()
             true
         }
+        addView(title)
     }
+
+    /** The current layout, including changes inside the open folder. */
+    fun snapshot(): List<Tile> = views.map { v ->
+        if (v === openFolder) v.tile.copy(children = kids.map { it.tile }) else v.tile
+    }
+
+    fun refresh() = all.forEach { it.refresh() }
+
+    fun hasTileAt(x: Float, y: Float) = tileAt(x, y) != null || band.contains(x.toInt(), y.toInt())
 
     fun setTiles(tiles: List<Tile>) {
         exitEdit()
         removeAllViews()
         views.clear()
+        kids.clear()
+        openFolder = null
         slots.clear()
+        title.visibility = GONE
+        addView(title)
         tiles.forEach { views += create(it) }
         views.forEach(::addView)
     }
@@ -84,34 +132,135 @@ class TileGrid(context: Context, private val style: TileStyle) : ViewGroup(conte
         addView(v)
     }
 
-    fun removeWhere(match: (Tile) -> Boolean) {
-        val gone = views.filter { match(it.tile) }
-        if (gone.isEmpty()) return
-        gone.forEach(::drop)
-        commit()
-    }
-
     private fun drop(v: TileView) {
         if (dragging === v) dragging = null
         if (selected === v) selected = null
         views.remove(v)
+        kids.remove(v)
         slots.remove(v)
         removeView(v)
     }
 
     private fun create(tile: Tile) = TileView(context, style, tile).apply {
-        setOnClickListener { if (editing) select(this) else onLaunch(this) }
+        setOnClickListener { if (editing) select(this) else open(this) }
         setOnLongClickListener {
             startDrag(this)
             true
         }
     }
 
+    private fun open(v: TileView) = when {
+        !v.tile.isFolder -> onLaunch(v)
+        v === openFolder -> closeFolder()
+        else -> openFolder(v)
+    }
+
     private fun commit() {
+        settleFolder()
         animateNextLayout = true
         requestLayout()
         invalidate()
-        onEdited(views.map { it.tile })
+        onEdited(snapshot())
+    }
+
+    // ---- Folders ------------------------------------------------------------------------------
+
+    private fun openFolder(v: TileView) {
+        closeFolder()
+        openFolder = v
+        title.text = v.tile.label
+        title.visibility = VISIBLE
+        v.tile.children.forEach {
+            val kid = create(it)
+            kids += kid
+            addView(kid)
+            kid.alpha = 0f
+            kid.animate().alpha(1f).setStartDelay(80).setDuration(220).start()
+        }
+        animateNextLayout = true
+        requestLayout()
+        post { reveal() }
+    }
+
+    fun closeFolder(animate: Boolean = true) {
+        val v = openFolder ?: return
+        v.tile = v.tile.copy(children = kids.map { it.tile })
+        openFolder = null
+        kids.toList().forEach(::drop)
+        title.visibility = GONE
+        animateNextLayout = animate
+        requestLayout()
+        invalidate()
+    }
+
+    /** Scrolls so that the band just opened can be seen. */
+    private fun reveal() {
+        val scroller = scroller() ?: return
+        val folder = openFolder ?: return
+        val visible = scroller.height - scroller.paddingTop - scroller.paddingBottom
+        val by = (band.bottom - scroller.scrollY - visible).coerceAtMost(folder.top - scroller.scrollY)
+        if (by > 0) scroller.smoothScrollBy(0, by)
+    }
+
+    /** Copies the band into the folder's tile, or dissolves a folder left with a single tile. */
+    private fun settleFolder() {
+        val f = openFolder ?: return
+        if (kids.size > 1) {
+            f.tile = f.tile.copy(children = kids.map { it.tile })
+        } else {
+            dissolve(f)
+        }
+    }
+
+    /** Puts the open folder's tiles where the folder was. */
+    private fun dissolve(f: TileView) {
+        val rest = kids.toList()
+        kids.clear()
+        openFolder = null
+        title.visibility = GONE
+        val at = views.indexOf(f)
+        drop(f)
+        views.addAll(at, rest)
+    }
+
+    private fun canMerge(v: TileView, target: TileView) =
+        v.tile.canJoinFolder && target in views && (target.tile.isFolder || target.tile.canJoinFolder)
+
+    private fun merge(v: TileView, target: TileView) {
+        if (target === openFolder) {
+            views.remove(v)
+            kids.remove(v)
+            kids += v
+            return
+        }
+        val t = target.tile
+        target.tile = if (t.isFolder) {
+            t.copy(children = t.children + v.tile)
+        } else {
+            Tile.folder(context.getString(R.string.folder), t.size, listOf(t, v.tile))
+        }
+        drop(v)
+        select(target)
+    }
+
+    private fun renameFolder() {
+        val v = openFolder ?: return
+        val input = EditText(context).apply {
+            setText(v.tile.label)
+            isSingleLine = true
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            selectAll()
+        }
+        AlertDialog.Builder(context).setTitle(R.string.rename_folder).setView(input)
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                val name = input.text.toString().trim()
+                if (name.isNotEmpty() && v === openFolder) {
+                    v.tile = v.tile.copy(label = name)
+                    title.text = name
+                    commit()
+                }
+            }
+            .setNegativeButton(android.R.string.cancel, null).show()
     }
 
     // ---- Layout -------------------------------------------------------------------------------
@@ -119,12 +268,12 @@ class TileGrid(context: Context, private val style: TileStyle) : ViewGroup(conte
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val w = MeasureSpec.getSize(widthMeasureSpec)
         val unit = (w - 2 * side - gap * (columns - 1)) / columns
-        val cells = GridPacker.pack(views.map { it.tile.size }, columns)
+        val pitch = unit + gap
         var bottom = 0
-        views.forEachIndexed { i, v ->
+        fun place(v: TileView, cell: Cell, top: Float) {
             val s = v.tile.size
-            val l = (side + cells[i].col * (unit + gap)).toInt()
-            val t = (gap + cells[i].row * (unit + gap)).toInt()
+            val l = (side + cell.col * pitch).toInt()
+            val t = (top + cell.row * pitch).toInt()
             val tw = (unit * s.w + gap * (s.w - 1)).toInt()
             val th = (unit * s.h + gap * (s.h - 1)).toInt()
             slots.getOrPut(v) { Rect() }.set(l, t, l + tw, t + th)
@@ -134,13 +283,39 @@ class TileGrid(context: Context, private val style: TileStyle) : ViewGroup(conte
             )
             bottom = maxOf(bottom, t + th)
         }
+
+        val cells = GridPacker.pack(views.map { it.tile.size }, columns)
+        var bandRow = Int.MAX_VALUE
+        var bandHeight = 0f
+        val folder = views.indexOf(openFolder)
+        if (folder >= 0) {
+            bandRow = GridPacker.rowBelow(cells, views.map { it.tile.size }, folder)
+            val kidCells = GridPacker.pack(kids.map { it.tile.size }, columns)
+            val rows = kids.indices.maxOfOrNull { kidCells[it].row + kids[it].tile.size.h } ?: 1
+            val top = gap + bandRow * pitch
+            val header = 46 * dp
+            kids.forEachIndexed { i, v -> place(v, kidCells[i], top + header) }
+            bandHeight = header + rows * pitch + 2 * gap
+            band.set(0, top.toInt(), w, (top + bandHeight - gap).toInt())
+            title.measure(
+                MeasureSpec.makeMeasureSpec((w - 2 * side).toInt(), MeasureSpec.EXACTLY),
+                MeasureSpec.makeMeasureSpec(header.toInt(), MeasureSpec.EXACTLY),
+            )
+            bottom = band.bottom
+        } else {
+            band.setEmpty()
+        }
+        views.forEachIndexed { i, v -> place(v, cells[i], gap + if (cells[i].row >= bandRow) bandHeight else 0f) }
         setMeasuredDimension(w, resolveSize((bottom + side).toInt(), heightMeasureSpec))
     }
 
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
         val animate = animateNextLayout
         animateNextLayout = false
-        for (v in views) {
+        if (!band.isEmpty) {
+            title.layout(side.toInt(), band.top, side.toInt() + title.measuredWidth, band.top + title.measuredHeight)
+        }
+        for (v in all) {
             val s = slots[v] ?: continue
             val dx = v.left + v.translationX - s.left
             val dy = v.top + v.translationY - s.top
@@ -172,6 +347,7 @@ class TileGrid(context: Context, private val style: TileStyle) : ViewGroup(conte
             editing = true
             onEditModeChanged(true)
         }
+        if (v === openFolder) closeFolder()
         v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
         select(v)
         dragging = v
@@ -186,7 +362,7 @@ class TileGrid(context: Context, private val style: TileStyle) : ViewGroup(conte
     private fun select(v: TileView) {
         selected = v
         v.bringToFront()
-        views.forEach {
+        all.forEach {
             it.animate().cancel()
             it.resetPivot()
             val on = it === v
@@ -201,19 +377,37 @@ class TileGrid(context: Context, private val style: TileStyle) : ViewGroup(conte
     fun exitEdit() {
         if (!editing) return
         editing = false
-        endDrag()
+        endDrag(drop = false)
         selected = null
-        views.forEach { it.settle() }
+        all.forEach { it.settle() }
         onEditModeChanged(false)
         invalidate()
     }
 
-    private fun endDrag() {
+    private fun endDrag(drop: Boolean) {
         val v = dragging ?: return
-        dragging = null
+        val target = mergeTarget
         removeCallbacks(autoScroll)
-        slideHome(v)
-        onEdited(views.map { it.tile })
+        removeCallbacks(applyPlan)
+        markMerge(null)
+        if (drop && target != null) {
+            dragging = null
+            merge(v, target)
+        } else {
+            if (drop) applyPlan.run()
+            dragging = null
+            slideHome(v)
+        }
+        plan = null
+        commit()
+    }
+
+    /** Lights up the tile that a drop would turn into a folder. */
+    private fun markMerge(target: TileView?) {
+        if (target === mergeTarget) return
+        mergeTarget?.animate()?.alpha(0.6f)?.scaleX(0.92f)?.scaleY(0.92f)?.setStartDelay(0)?.setDuration(120)?.start()
+        mergeTarget = target
+        target?.animate()?.alpha(1f)?.scaleX(1.04f)?.scaleY(1.04f)?.setStartDelay(0)?.setDuration(120)?.start()
     }
 
     private fun followFinger() {
@@ -225,21 +419,45 @@ class TileGrid(context: Context, private val style: TileStyle) : ViewGroup(conte
         invalidate()
     }
 
-    private fun reorder() {
+    /** Works out what a drop here would do: merge into the tile below, or move beside it. */
+    private fun hover() {
         val v = dragging ?: return
-        // Wait for real movement after a swap, or two tiles could trade places forever.
-        if (hypot(touchX - lastSwapX, touchY - lastSwapY) < 14 * dp) return
         val cx = (touchX - grabX + v.width / 2).toInt()
         val cy = (touchY - grabY + v.height / 2).toInt()
-        val over = views.firstOrNull { it !== v && slots[it]?.contains(cx, cy) == true }
-        val target = when {
-            over != null -> views.indexOf(over)
-            cy > (views.filter { it !== v }.maxOfOrNull { slots[it]?.bottom ?: 0 } ?: 0) -> views.lastIndex
-            else -> return
+        val over = all.firstOrNull { it !== v && slots[it]?.contains(cx, cy) == true }
+        val core = over?.takeIf { canMerge(v, it) }?.let { slots[it] }?.let {
+            abs(cx - it.exactCenterX()) < it.width() * 0.27f && abs(cy - it.exactCenterY()) < it.height() * 0.27f
+        } == true
+        markMerge(if (core) over else null)
+
+        var next = when {
+            core -> null
+            over != null -> if (over in kids) Place(true, kids.indexOf(over)) else Place(false, views.indexOf(over))
+            slots[v]?.contains(cx, cy) == true -> null
+            band.contains(cx, cy) -> Place(true, Int.MAX_VALUE)
+            cy > (views.filter { it !== v }.maxOfOrNull { slots[it]?.bottom ?: 0 } ?: 0) -> Place(false, Int.MAX_VALUE)
+            else -> null
         }
-        if (views.indexOf(v) == target) return
-        views.remove(v)
-        views.add(target, v)
+        if (next?.inFolder == true && !v.tile.canJoinFolder) next = null
+        // Wait for real movement after a swap, or two tiles could trade places forever.
+        if (next != null && hypot(touchX - lastSwapX, touchY - lastSwapY) < 14 * dp) next = null
+        if (next == plan) return
+        plan = next
+        removeCallbacks(applyPlan)
+        // A short rest is needed, so that tiles do not flee while being approached for a folder.
+        if (next != null) postDelayed(applyPlan, 170)
+    }
+
+    private val applyPlan = Runnable {
+        val v = dragging ?: return@Runnable
+        val p = plan ?: return@Runnable
+        plan = null
+        val to = if (p.inFolder) kids else views
+        val from = if (v in kids) kids else views
+        val index = if (p.index == Int.MAX_VALUE) to.size else p.index
+        if (from === to && from.indexOf(v) == index.coerceAtMost(from.lastIndex)) return@Runnable
+        from.remove(v)
+        to.add(index.coerceAtMost(to.size), v)
         lastSwapX = touchX
         lastSwapY = touchY
         animateNextLayout = true
@@ -263,7 +481,7 @@ class TileGrid(context: Context, private val style: TileStyle) : ViewGroup(conte
             if (delta == 0) return // Away from the edges; the next finger move checks again.
             touchY += delta
             followFinger()
-            reorder()
+            hover()
             postOnAnimation(this)
         }
     }
@@ -293,6 +511,10 @@ class TileGrid(context: Context, private val style: TileStyle) : ViewGroup(conte
             downX = ev.x
             downY = ev.y
         }
+        // Lifting right after the long press never reaches onTouchEvent.
+        if (editing && (ev.actionMasked == MotionEvent.ACTION_UP || ev.actionMasked == MotionEvent.ACTION_CANCEL)) {
+            endDrag(drop = false)
+        }
         return editing
     }
 
@@ -311,30 +533,35 @@ class TileGrid(context: Context, private val style: TileStyle) : ViewGroup(conte
                 // Dragging the selected tile moves it; dragging anything else scrolls the page.
                 if (pressedButton != 0 || (pressed != null && pressed === selected)) {
                     parent?.requestDisallowInterceptTouchEvent(true)
+                } else if (pressed != null) {
+                    postDelayed(grabPressed, ViewConfiguration.getLongPressTimeout().toLong())
                 }
             }
             MotionEvent.ACTION_MOVE -> {
                 if (!moved && hypot(ev.x - downX, ev.y - downY) > slop) {
+                    removeCallbacks(grabPressed)
                     moved = true
                     if (dragging == null && pressed != null && pressed === selected) startDrag(pressed!!)
                     if (dragging != null) moved = true // startDrag() cleared it.
                 }
                 followFinger()
-                if (moved) reorder()
+                if (moved) hover()
                 if (moved && dragging != null) {
                     removeCallbacks(autoScroll)
                     postOnAnimation(autoScroll)
                 }
             }
             MotionEvent.ACTION_UP -> {
+                removeCallbacks(grabPressed)
                 val wasDragging = dragging != null
-                endDrag()
+                endDrag(drop = moved)
                 if (!wasDragging && !moved) tap()
                 pressed = null
                 pressedButton = 0
             }
             MotionEvent.ACTION_CANCEL -> {
-                endDrag()
+                removeCallbacks(grabPressed)
+                endDrag(drop = false)
                 pressed = null
                 pressedButton = 0
             }
@@ -342,11 +569,21 @@ class TileGrid(context: Context, private val style: TileStyle) : ViewGroup(conte
         return true
     }
 
+    /** A long press picks up any tile, also while another one is selected. */
+    private val grabPressed = Runnable { pressed?.takeIf { editing && it.parent === this }?.let(::startDrag) }
+
     private fun tap() {
         val s = selected
         when {
             pressedButton == UNPIN && s != null -> {
-                drop(s)
+                if (s.tile.isFolder) {
+                    // Taking a folder apart keeps its tiles on Start.
+                    if (s !== openFolder) openFolder(s)
+                    dissolve(s)
+                    all.forEach { it.animate().cancel(); it.alpha = 0.6f; it.scaleX = 0.92f; it.scaleY = 0.92f }
+                } else {
+                    drop(s)
+                }
                 commit()
                 if (views.isEmpty()) exitEdit() else invalidate()
             }
@@ -354,24 +591,30 @@ class TileGrid(context: Context, private val style: TileStyle) : ViewGroup(conte
                 s.tile = s.tile.copy(size = s.tile.size.next())
                 commit()
             }
+            pressedButton == MENU && s != null -> onMenu(s)
+            pressed == null && title.visibility == VISIBLE && downY.toInt() in title.top..title.bottom -> renameFolder()
             pressed != null && pressed !== s -> select(pressed!!)
             else -> exitEdit()
         }
     }
 
     private fun tileAt(x: Float, y: Float) =
-        views.firstOrNull { slots[it]?.contains(x.toInt(), y.toInt()) == true }
+        all.firstOrNull { slots[it]?.contains(x.toInt(), y.toInt()) == true }
 
     private fun buttonCenter(which: Int): Pair<Float, Float>? {
         val s = selected ?: return null
         val r = BUTTON * dp
+        if (which == MENU) {
+            if (s.app == null) return null // Shortcuts, folders and the clock have no menu.
+            return (s.left + s.translationX).coerceAtLeast(r + 1) to s.top + s.translationY + s.height
+        }
         val right = s.left + s.translationX + s.width
         val x = right.coerceAtMost(width - r - 1)
         val top = s.top + s.translationY
         return if (which == UNPIN) x to top.coerceAtLeast(r + 1) else x to top + s.height
     }
 
-    private fun buttonAt(x: Float, y: Float): Int = listOf(UNPIN, RESIZE)
+    private fun buttonAt(x: Float, y: Float): Int = listOf(UNPIN, RESIZE, MENU)
         .mapNotNull { b -> buttonCenter(b)?.let { b to hypot(it.first - x, it.second - y) } }
         .filter { it.second < 26 * dp }.minByOrNull { it.second }?.first ?: 0
 
@@ -383,7 +626,15 @@ class TileGrid(context: Context, private val style: TileStyle) : ViewGroup(conte
         strokeWidth = 2 * dp
     }
 
+    private val bandPaint = Paint()
+
     override fun dispatchDraw(canvas: Canvas) {
+        if (openFolder != null && !band.isEmpty) {
+            bandPaint.color = 0x66000000
+            canvas.drawRect(band, bandPaint)
+            bandPaint.color = style.accent
+            canvas.drawRect(0f, band.top.toFloat(), width.toFloat(), band.top + 2 * dp, bandPaint)
+        }
         super.dispatchDraw(canvas)
         if (!editing || selected == null || (dragging != null && moved)) return
         val k = 5 * dp
@@ -391,6 +642,10 @@ class TileGrid(context: Context, private val style: TileStyle) : ViewGroup(conte
             canvas.drawCircle(x, y, BUTTON * dp, fill)
             canvas.drawLine(x - k, y - k, x + k, y + k, ink)
             canvas.drawLine(x - k, y + k, x + k, y - k, ink)
+        }
+        buttonCenter(MENU)?.let { (x, y) ->
+            canvas.drawCircle(x, y, BUTTON * dp, fill)
+            for (i in -1..1) canvas.drawPoint(x + i * k, y, ink)
         }
         buttonCenter(RESIZE)?.let { (x, y) ->
             canvas.drawCircle(x, y, BUTTON * dp, fill)
@@ -413,7 +668,7 @@ class TileGrid(context: Context, private val style: TileStyle) : ViewGroup(conte
 
     // ---- Effects ------------------------------------------------------------------------------
 
-    fun invalidateTiles() = views.forEach { it.invalidate() }
+    fun invalidateTiles() = all.forEach { it.invalidate() }
 
     /** Tiles swing in from the left edge, in the spirit of Windows Phone's turnstile. */
     fun playEntrance(viewTop: Int, viewHeight: Int) {
@@ -438,6 +693,7 @@ class TileGrid(context: Context, private val style: TileStyle) : ViewGroup(conte
     private companion object {
         const val UNPIN = 1
         const val RESIZE = 2
+        const val MENU = 3
         const val BUTTON = 15f
     }
 }

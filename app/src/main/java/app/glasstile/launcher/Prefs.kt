@@ -3,14 +3,6 @@ package app.glasstile.launcher
 import android.content.Context
 import android.content.SharedPreferences
 import org.json.JSONArray
-import org.json.JSONObject
-
-/** One pinned tile. [key] is an [AppInfo.key], or [CLOCK]. */
-data class Tile(val key: String, val label: String, val size: TileSize) {
-    companion object {
-        const val CLOCK = "clock"
-    }
-}
 
 enum class Background { DEFAULT, PICTURE, SYSTEM }
 
@@ -43,6 +35,11 @@ class Prefs(context: Context) {
         get() = store.getBoolean("whiteIcons", true)
         set(v) = store.edit().putBoolean("whiteIcons", v).apply()
 
+    /** Pulling Start down opens the app search. */
+    var swipeSearch: Boolean
+        get() = store.getBoolean("swipeSearch", true)
+        set(v) = store.edit().putBoolean("swipeSearch", v).apply()
+
     var background: Background
         get() = runCatching { Background.valueOf(store.getString("background", null)!!) }
             .getOrDefault(Background.DEFAULT)
@@ -54,22 +51,6 @@ class Prefs(context: Context) {
 
     /** null until the first run has chosen the initial tiles. */
     var tiles: List<Tile>?
-        get() = store.getString("tiles", null)?.let(::decodeTiles)
-        set(v) = store.edit().putString("tiles", encodeTiles(v.orEmpty())).apply()
-
-    companion object {
-        fun encodeTiles(tiles: List<Tile>): String = JSONArray().apply {
-            tiles.forEach {
-                put(JSONObject().put("key", it.key).put("label", it.label).put("size", it.size.name))
-            }
-        }.toString()
-
-        fun decodeTiles(s: String): List<Tile>? = runCatching {
-            val a = JSONArray(s)
-            (0 until a.length()).map {
-                val o = a.getJSONObject(it)
-                Tile(o.getString("key"), o.getString("label"), TileSize.valueOf(o.getString("size")))
-            }
-        }.getOrNull()
-    }
+        get() = store.getString("tiles", null)?.let { runCatching { Tile.decode(JSONArray(it)) }.getOrNull() }
+        set(v) = store.edit().putString("tiles", Tile.encode(v.orEmpty()).toString()).apply()
 }

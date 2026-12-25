@@ -21,17 +21,14 @@ import android.widget.FrameLayout
 import android.widget.GridLayout
 import android.widget.LinearLayout
 import android.widget.ListView
-import android.widget.PopupMenu
 import android.widget.ScrollView
 import android.widget.TextView
 
 /** Alphabetical app list with search; tapping a letter header opens the jump grid. */
 @SuppressLint("ViewConstructor")
 class AppListPage(context: Context, private val style: TileStyle) : FrameLayout(context) {
-    var onPin: (AppInfo) -> Unit = {}
-    var isPinned: (AppInfo) -> Boolean = { false }
     var onLaunch: (AppInfo, View) -> Unit = { _, _ -> }
-    var onUninstall: (AppInfo) -> Unit = {}
+    var onMenu: (AppInfo, View) -> Unit = { _, _ -> }
     var onSettings: () -> Unit = {}
 
     private val dp = resources.displayMetrics.density
@@ -117,7 +114,7 @@ class AppListPage(context: Context, private val style: TileStyle) : FrameLayout(
             }
         }
         list.setOnItemLongClickListener { _, view, position, _ ->
-            (rows[position] as? AppInfo)?.let { showMenu(it, view) }
+            (rows[position] as? AppInfo)?.let { onMenu(it, view) }
             true
         }
         list.setOnScrollListener(object : AbsListView.OnScrollListener {
@@ -178,17 +175,14 @@ class AppListPage(context: Context, private val style: TileStyle) : FrameLayout(
         else -> false
     }
 
+    fun openSearch() {
+        search.requestFocus()
+        context.getSystemService(InputMethodManager::class.java).showSoftInput(search, 0)
+    }
+
     private fun hideKeyboard() {
         context.getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(windowToken, 0)
         search.clearFocus()
-    }
-
-    private fun showMenu(app: AppInfo, anchor: View) {
-        val menu = PopupMenu(context, anchor, Gravity.CENTER_HORIZONTAL)
-        if (!isPinned(app)) menu.menu.add(R.string.pin).setOnMenuItemClickListener { onPin(app); true }
-        menu.menu.add(R.string.app_info).setOnMenuItemClickListener { style.apps.showInfo(app); true }
-        menu.menu.add(R.string.uninstall).setOnMenuItemClickListener { onUninstall(app); true }
-        menu.show()
     }
 
     private fun openJump() {

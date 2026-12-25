@@ -41,10 +41,11 @@ class TileView(context: Context, private val style: TileStyle, tile: Tile) : Vie
             refresh()
         }
 
-    /** The installed app; null for the clock, or while apps are loading. */
-    val app: AppInfo? get() = if (tile.key == Tile.CLOCK) null else style.apps.find(tile.key)
+    /** The installed app; null for other kinds of tile, or while apps are loading. */
+    val app: AppInfo? get() = if (tile.key == Tile.CLOCK || tile.isFolder || tile.isShortcut) null else style.apps.find(tile.key)
 
     private var live: LiveInfo? = null
+    private var folderCount = 0
     private var peek = 0f // 0 = front, 1 = the notification text has slid in.
     private var peekAnimator: android.animation.ValueAnimator? = null
 
@@ -74,6 +75,9 @@ class TileView(context: Context, private val style: TileStyle, tile: Tile) : Vie
         val a = app
         val now = a?.let { NotificationTiles.live[it.packageName to it.user] }
         live = now
+        folderCount = tile.children.sumOf { c ->
+            style.apps.find(c.key)?.let { NotificationTiles.live[it.packageName to it.user]?.count } ?: 0
+        }
         if (now == null || !canPeek()) resetPeek()
         contentDescription = listOfNotNull(
             a?.label ?: tile.label, now?.count?.toString(), now?.title,
@@ -168,10 +172,11 @@ class TileView(context: Context, private val style: TileStyle, tile: Tile) : Vie
     private fun drawApp(canvas: Canvas, w: Float, h: Float) {
         val a = app
         val small = tile.size == TileSize.SMALL
-        val icon = a?.let { style.apps.icon(it) }
+        val icon = if (tile.isFolder) null else style.apps.icon(tile)
         val s = h * if (small) 0.58f else 0.40f
         val cy = if (small) h / 2 else h * 0.46f
-        val count = live?.count ?: 0
+        val count = if (tile.isFolder) folderCount else live?.count ?: 0
+        if (tile.isFolder) drawFolder(canvas, w, h)
         if (icon != null) {
             iconBox.set(w / 2 - s / 2, cy - s / 2, w / 2 + s / 2, cy + s / 2)
             canvas.drawBitmap(icon, null, iconBox, iconPaint)
@@ -193,6 +198,30 @@ class TileView(context: Context, private val style: TileStyle, tile: Tile) : Vie
             room -= big.measureText(badge) + 8 * dp
         }
         drawLabel(canvas, a?.label ?: tile.label, h, room)
+    }
+
+    /** A miniature of what the folder holds. */
+    private fun drawFolder(canvas: Canvas, w: Float, h: Float) {
+        val small = tile.size == TileSize.SMALL
+        val cols = when (tile.size) {
+            TileSize.SMALL -> 2
+            TileSize.MEDIUM -> 3
+            TileSize.WIDE -> 6
+        }
+        val rows = if (small) 2 else 3
+        val top = if (small) 6 * dp else 10 * dp
+        val areaH = h - top - if (small) top else 30 * dp
+        val areaW = w - 2 * top
+        val cell = minOf(areaW / cols, areaH / rows)
+        val icon = cell * 0.8f
+        val left = (w - cell * cols) / 2
+        tile.children.take(cols * rows).forEachIndexed { i, c ->
+            val bmp = style.apps.icon(c) ?: return@forEachIndexed
+            val x = left + (i % cols) * cell + (cell - icon) / 2
+            val y = top + (i / cols) * cell + (cell - icon) / 2
+            iconBox.set(x, y, x + icon, y + icon)
+            canvas.drawBitmap(bmp, null, iconBox, iconPaint)
+        }
     }
 
     private fun drawLabel(canvas: Canvas, s: String, h: Float, room: Float) {

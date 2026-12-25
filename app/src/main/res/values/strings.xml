@@ -40,8 +40,8 @@
     <string name="rename_folder">Đổi tên thư mục</string>
     <string name="gestures">cử chỉ</string>
     <string name="swipe_search">Vuốt xuống trên Start để tìm ứng dụng</string>
-    <string name="lock_service">Glass Tiles – chạm đúp để khóa</string>
-    <string name="lock_description">Khóa màn hình khi bạn chạm đúp vào chỗ trống trên Start. Dịch vụ này không đọc nội dung màn hình và không theo dõi thao tác của bạn.</string>
+    <string name="lock_service">Glass Tiles – khóa màn hình và cử chỉ</string>
+    <string name="lock_description">Khóa màn hình khi bạn chạm đúp vào chỗ trống trên Start, và nhận cử chỉ vuốt từ mép màn hình nếu bạn bật trong Cài đặt Glass Tiles. Dịch vụ này không đọc nội dung màn hình; nó chỉ nhận chạm ở các dải mỏng sát mép.</string>
     <string name="lock_off">Chạm đúp để khóa: bật trong Trợ năng</string>
     <string name="lock_on">Chạm đúp để khóa: đã bật ✓</string>
     <string name="lock_note">Một số ứng dụng ngân hàng từ chối chạy khi có ứng dụng ngoài Play Store dùng quyền Trợ năng. Nếu gặp, hãy tắt mục này.</string>
@@ -135,4 +135,8 @@
     <string name="app_grid">Hiện danh sách ứng dụng dạng lưới</string>
     <string name="start_button">Nút Start</string>
     <string name="start_bar_show">Hiện nút Start ở cạnh dưới</string>
+    <string name="gesture_home">Vuốt từ cạnh dưới lên để về Start</string>
+    <string name="gesture_back">Vuốt từ cạnh trái hoặc phải để quay lại</string>
+    <string name="gesture_note">Dành cho máy tắt cử chỉ của hệ thống khi dùng launcher khác, như Xiaomi HyperOS. Vuốt lên rồi giữ để xem ứng dụng gần đây. Cần quyền Trợ năng.</string>
+    <string name="gesture_needs_service">Hãy bật “Glass Tiles – khóa màn hình và cử chỉ”</string>
 </resources>

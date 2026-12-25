@@ -730,4 +730,54 @@ class HomeScreenTest {
         assertEquals(View.GONE, bar.visibility)
         assertEquals(0, scroll.paddingBottom)
     }
+
+    @Test
+    fun edgeGesturesWorkOverOtherApps() {
+        val home = android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME
+        val recents = android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_RECENTS
+        val back = android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK
+        val did = ArrayList<Int>()
+        val p = Prefs(context)
+        EdgeGestures.homeVisible = false
+        val g = EdgeGestures(context) { did += it }
+        g.start()
+        assertTrue(g.shown.isEmpty()) // Off until asked for.
+        p.homeGesture = true
+        p.backGesture = true
+        settle(50)
+        assertEquals(3, g.shown.size)
+        fun swipe(v: View, dx: Float, dy: Float, restMs: Long = 0) {
+            fun send(action: Int, k: Float) {
+                val e = MotionEvent.obtain(0, SystemClock.uptimeMillis(), action, 500 + dx * k, 1500 + dy * k, 0)
+                v.dispatchTouchEvent(e)
+                e.recycle()
+            }
+            send(MotionEvent.ACTION_DOWN, 0f)
+            for (i in 1..10) {
+                send(MotionEvent.ACTION_MOVE, i / 10f)
+                shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(12))
+            }
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(restMs))
+            send(MotionEvent.ACTION_UP, 1f)
+        }
+        val (bottom, left, right) = g.shown
+        swipe(bottom, 20f, -600f)
+        assertEquals(listOf(home), did)
+        swipe(bottom, 20f, -600f, restMs = 400) // Rests: recents, and no home on top of it.
+        assertEquals(listOf(home, recents), did)
+        swipe(bottom, 400f, -30f)
+        swipe(bottom, 0f, -40f)
+        assertEquals(2, did.size)
+        swipe(left, 300f, 20f)
+        swipe(right, -300f, 20f)
+        swipe(left, 20f, 400f)
+        assertEquals(listOf(home, recents, back, back), did)
+        // On our own screen the sides belong to the letters and pages.
+        EdgeGestures.homeVisible = true
+        assertEquals(1, g.shown.size)
+        EdgeGestures.homeVisible = false
+        assertEquals(3, g.shown.size)
+        g.stop()
+        assertTrue(g.shown.isEmpty())
+    }
 }

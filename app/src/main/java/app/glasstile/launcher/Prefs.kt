@@ -59,6 +59,16 @@ class Prefs(context: Context) {
         get() = store.getBoolean("lunar", true)
         set(v) = store.edit().putBoolean("lunar", v).apply()
 
+    /** Our own swipe up from the bottom edge, see [EdgeGestures]. */
+    var homeGesture: Boolean
+        get() = store.getBoolean("homeGesture", false)
+        set(v) = store.edit().putBoolean("homeGesture", v).apply()
+
+    /** Our own swipe in from the sides. */
+    var backGesture: Boolean
+        get() = store.getBoolean("backGesture", false)
+        set(v) = store.edit().putBoolean("backGesture", v).apply()
+
     /** Show the bar with the Start button. */
     var startBar: Boolean
         get() = store.getBoolean("startBar", true)

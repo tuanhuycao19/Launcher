@@ -17,6 +17,7 @@ Android launcher (9.0+) theo phong cách Windows Phone, với các ô vuông tro
 - **Công tắc nhanh**: đèn pin bật tắt ngay trên ô; Wi-Fi, Bluetooth, âm lượng hiện trạng thái và mở bảng chỉnh của máy.
 - **Đếm ngược** theo ngày dương hoặc âm lịch; ngày âm trên ô đồng hồ và ô lịch.
 - **Hoàn tác** trong vài giây sau khi sửa ô.
+- **Cử chỉ cạnh màn hình** (chỉ bản `live`, cần quyền Trợ năng): vuốt lên để về Start, vuốt lên rồi giữ để xem ứng dụng gần đây, vuốt từ hai bên để quay lại. Dành cho máy tắt cử chỉ hệ thống khi dùng launcher khác, như Xiaomi HyperOS.
 - **Sao lưu**: lưu và khôi phục bố cục, cài đặt, ảnh nền bằng một file JSON.
 - **Cài đặt**: nhấn giữ chỗ trống trên Start, hoặc nút ⋯ ở danh sách ứng dụng.
 

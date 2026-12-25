@@ -126,6 +126,9 @@ class SettingsActivity : Activity() {
         header(R.string.gestures)
         toggle(R.string.swipe_search, prefs.swipeSearch) { prefs.swipeSearch = it }
         if (resources.getBoolean(R.bool.live_tiles)) {
+            toggle(R.string.gesture_home, prefs.homeGesture) { prefs.homeGesture = it; askForService(it) }
+            toggle(R.string.gesture_back, prefs.backGesture) { prefs.backGesture = it; askForService(it) }
+            text(getString(R.string.gesture_note), 13f, 0xB3FFFFFF.toInt()).setPadding(0, 0, 0, px(8))
             lockButton = button(R.string.lock_off) { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
             text(getString(R.string.lock_note), 13f, 0xB3FFFFFF.toInt()).setPadding(0, px(6), 0, 0)
         }
@@ -302,6 +305,13 @@ class SettingsActivity : Activity() {
     }
 
     private fun ViewGroup.invalidateAll() = (0 until childCount).forEach { getChildAt(it).invalidate() }
+
+    /** The gestures run in the accessibility service, so it has to be on. */
+    private fun askForService(on: Boolean) {
+        if (!on || LockService.isEnabled(this)) return
+        toast(R.string.gesture_needs_service)
+        startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+    }
 
     private fun showHidden() {
         val hidden = prefs.hidden.toList().sortedBy { AppInfo.fold(it.second) }

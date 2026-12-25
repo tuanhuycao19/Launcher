@@ -246,6 +246,7 @@ class HomeActivity : Activity(), Apps.Listener {
 
     override fun onStart() {
         super.onStart()
+        EdgeGestures.homeVisible = true
         registerReceiver(
             ticker,
             IntentFilter(Intent.ACTION_TIME_TICK).apply {
@@ -279,6 +280,7 @@ class HomeActivity : Activity(), Apps.Listener {
 
     override fun onStop() {
         super.onStop()
+        EdgeGestures.homeVisible = false
         unregisterReceiver(ticker)
         live.stop()
         widgets.stop()

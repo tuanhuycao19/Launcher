@@ -581,4 +581,37 @@ class HomeScreenTest {
         repeat(2) { u = u.opened("new", 3 * week) }
         assertEquals(listOf("new", "old"), Usage.decode(u.encode()).top(3 * week))
     }
+
+    @Test
+    fun switchTilesShowStateAndAct() {
+        val camera = context.getSystemService(android.hardware.camera2.CameraManager::class.java)
+        val flash = org.robolectric.shadows.ShadowCameraCharacteristics.newCameraCharacteristics()
+        shadowOf(flash).set(android.hardware.camera2.CameraCharacteristics.FLASH_INFO_AVAILABLE, true)
+        shadowOf(camera).addCamera("0", flash)
+        val audio = context.getSystemService(android.media.AudioManager::class.java)
+        val music = android.media.AudioManager.STREAM_MUSIC
+        audio.setStreamVolume(music, audio.getStreamMaxVolume(music), 0)
+        fun tile(s: Switch, size: TileSize) = Tile(Tile.switchKey(s), context.getString(s.label), size)
+        Prefs(context).tiles = Switch.entries.map { tile(it, TileSize.SMALL) } + Tile(Tile.CLOCK, "C", TileSize.WIDE)
+        val a = home().get()
+        val grid = find<TileGrid>(a)
+        fun press(i: Int) = center(grid.views[i]).let { tap(a, it.first, it.second) }
+        press(0)
+        assertTrue(shadowOf(camera).getTorchMode("0"))
+        assertTrue(grid.views[0].contentDescription.contains("Bật"))
+        shot(a, "switches")
+        press(0)
+        assertFalse(shadowOf(camera).getTorchMode("0"))
+        assertTrue(grid.views[0].contentDescription.contains("Tắt"))
+        press(1)
+        assertEquals(android.provider.Settings.Panel.ACTION_WIFI, shadowOf(a).nextStartedActivity.action)
+        press(2)
+        assertEquals(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS, shadowOf(a).nextStartedActivity.action)
+        press(3)
+        assertEquals(android.provider.Settings.Panel.ACTION_VOLUME, shadowOf(a).nextStartedActivity.action)
+        assertTrue(grid.views[3].contentDescription.contains("100%"))
+        grid.setTiles(Switch.entries.map { tile(it, TileSize.MEDIUM) })
+        settle()
+        shot(a, "switches_medium")
+    }
 }

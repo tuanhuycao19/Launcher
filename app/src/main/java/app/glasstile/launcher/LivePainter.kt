@@ -9,6 +9,7 @@ import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Typeface
+import android.graphics.drawable.Drawable
 import android.os.SystemClock
 import android.text.Layout
 import android.text.StaticLayout
@@ -27,7 +28,12 @@ import kotlin.math.abs
 import kotlin.math.max
 
 /** Draws the calendar, weather, music and photo tiles over their glass. */
-class LivePainter(private val context: Context, private val live: LiveTiles, private val prefs: Prefs) {
+class LivePainter(
+    private val context: Context,
+    private val live: LiveTiles,
+    private val prefs: Prefs,
+    private val switches: Switches,
+) {
     private val dp = context.resources.displayMetrics.density
     private val text = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.WHITE
@@ -39,7 +45,11 @@ class LivePainter(private val context: Context, private val live: LiveTiles, pri
     private val pad = 10 * dp
 
     /** Returns true while it needs another frame. */
-    fun draw(canvas: Canvas, tile: Tile, w: Float, h: Float, corner: Float): Boolean {
+    fun draw(canvas: Canvas, tile: Tile, w: Float, h: Float, corner: Float, accent: Int): Boolean {
+        tile.switch?.let {
+            switch(canvas, it, tile.size, w, h, corner, accent)
+            return false
+        }
         if (tile.isCountdown) countdown(canvas, tile, w, h) else when (tile.key) {
             Tile.CALENDAR -> calendar(canvas, tile.size, w, h)
             Tile.WEATHER -> weather(canvas, tile.size, w, h)
@@ -134,10 +144,42 @@ class LivePainter(private val context: Context, private val live: LiveTiles, pri
         return if (e.allDay) day else day + " " + DateFormat.getTimeFormat(context).format(Date(e.begin))
     }
 
+    // ---- Switches -----------------------------------------------------------------------------
+
+    private fun switch(c: Canvas, s: Switch, size: TileSize, w: Float, h: Float, corner: Float, accent: Int) {
+        val on = switches.isOn(s)
+        if (on) {
+            // Lit: nearly solid colour instead of clear glass.
+            fill.color = (accent and 0xFFFFFF) or (0xB3 shl 24)
+            box.set(0f, 0f, w, h)
+            c.drawRoundRect(box, corner, corner, fill)
+        }
+        val small = size == TileSize.SMALL
+        val r = h * if (small) 0.23f else 0.18f
+        val cy = if (small) h / 2 else h * 0.44f
+        val icon = icons.getOrPut(s) { context.getDrawable(s.icon)!!.mutate() }
+        icon.setBounds((w / 2 - r).toInt(), (cy - r).toInt(), (w / 2 + r).toInt(), (cy + r).toInt())
+        icon.alpha = if (on) 255 else 140
+        icon.draw(c)
+        if (small) return
+        val state = switches.stateText(s)
+        line(c, state, w - pad - width(state, 13 * dp), h - pad, 13 * dp, w, alpha = 215)
+        line(c, context.getString(s.label), pad, h - pad, 13 * dp, w - 3 * pad - width(state, 13 * dp))
+    }
+
+    private val icons = HashMap<Switch, Drawable>()
+
+    private fun width(s: String, size: Float): Float {
+        text.textSize = size
+        text.typeface = Typeface.DEFAULT
+        return text.measureText(s)
+    }
+
     // ---- Countdown ----------------------------------------------------------------------------
 
     /** For screen readers; null for other tiles. */
-    fun countdownText(tile: Tile): String? {
+    fun stateText(tile: Tile): String? {
+        tile.switch?.let { return switches.stateText(it) }
         val days = daysLeft(tile) ?: return null
         return if (days == 0L) context.getString(R.string.countdown_today) else "$days " + context.getString(unit(days))
     }

@@ -13,6 +13,7 @@ Android launcher (9.0+) theo phong cách Windows Phone, với các ô vuông tro
 - **Ẩn ứng dụng** khỏi danh sách; hiện lại trong Cài đặt.
 - **Tìm kiếm**: ứng dụng, lối tắt trong ứng dụng, phép tính (`12*3`, `200+10%`), Google, YouTube, bản đồ, Play Store.
 - **Ứng dụng hay dùng** ở đầu danh sách; số liệu chỉ lưu trong máy.
+- **Công tắc nhanh**: đèn pin bật tắt ngay trên ô; Wi-Fi, Bluetooth, âm lượng hiện trạng thái và mở bảng chỉnh của máy.
 - **Đếm ngược** theo ngày dương hoặc âm lịch; ngày âm trên ô đồng hồ và ô lịch.
 - **Hoàn tác** trong vài giây sau khi sửa ô.
 - **Sao lưu**: lưu và khôi phục bố cục, cài đặt, ảnh nền bằng một file JSON.
@@ -21,6 +22,7 @@ Android launcher (9.0+) theo phong cách Windows Phone, với các ô vuông tro
 ## Quyền
 
 - Mạng: chỉ để lấy thời tiết từ [Open-Meteo](https://open-meteo.com/) (CC BY 4.0). Chỉ gửi tên thành phố bạn tìm và tọa độ thành phố bạn chọn.
+- Trạng thái Wi-Fi, Bluetooth: chỉ để hiện bật/tắt trên ô công tắc.
 - Lịch: chỉ hỏi khi thêm ô lịch.
 
 ## Build

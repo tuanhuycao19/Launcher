@@ -22,7 +22,8 @@ data class Tile(
     val canJoinFolder get() = !isFolder && !isBuiltIn && widgetId == null
 
     /** Drawn by the launcher itself. */
-    val isBuiltIn get() = key in BUILT_IN || isCountdown
+    val isBuiltIn get() = key in BUILT_IN || isCountdown || switch != null
+    val switch: Switch? get() = Switch.entries.firstOrNull { key == switchKey(it) }
     val isCountdown get() = key.startsWith(COUNTDOWN)
     val widgetId: Int? get() = if (key.startsWith(WIDGET)) key.substringAfter(':').toIntOrNull() else null
 
@@ -54,6 +55,8 @@ data class Tile(
 
         fun folder(label: String, size: TileSize, children: List<Tile>) =
             Tile(FOLDER + java.util.UUID.randomUUID(), label, size, children)
+
+        fun switchKey(s: Switch) = "switch:" + s.name.lowercase(java.util.Locale.ROOT)
 
         fun widgetKey(id: Int) = "$WIDGET$id"
 

@@ -32,6 +32,7 @@ class HomeActivity : Activity(), Apps.Listener {
     private lateinit var style: TileStyle
     private lateinit var live: LiveTiles
     private lateinit var widgets: Widgets
+    private lateinit var switches: Switches
     private lateinit var special: SpecialTiles
     private lateinit var backdropView: BackdropView
     private lateinit var grid: TileGrid
@@ -93,15 +94,17 @@ class HomeActivity : Activity(), Apps.Listener {
         apps.whiteIcons = prefs.whiteIcons
         live = LiveTiles(this, prefs)
         widgets = Widgets(this)
+        switches = Switches(this)
         if (savedInstanceState == null) widgets.keepOnly(prefs.tiles.orEmpty())
-        style = TileStyle(backdrop, apps, LivePainter(this, live, prefs), widgets)
-        special = SpecialTiles(this, prefs, live, widgets, { grid.snapshot().map { it.key }.toSet() }, ::pin) { v, t ->
+        style = TileStyle(backdrop, apps, LivePainter(this, live, prefs, switches), widgets)
+        special = SpecialTiles(this, prefs, live, widgets, switches, { grid.snapshot().map { it.key }.toSet() }, ::pin) { v, t ->
             grid.update(v, t)
         }
         style.read(prefs, dp)
         buildViews()
         backdrop.addListener(onBackdrop)
         live.onChange = { grid.invalidateTiles() }
+        switches.onChange = { grid.views.forEach { if (it.tile.switch != null) it.refresh() } }
         apps.listener = this
         apps.start()
         NotificationTiles.onChange = { grid.refresh() }
@@ -226,6 +229,7 @@ class HomeActivity : Activity(), Apps.Listener {
         live.weather = prefs.weather
         live.start(grid.snapshot())
         widgets.start()
+        switches.start()
         grid.refresh()
         listPage.rebuild()
         grid.playEntrance(start.scrollY, start.height)
@@ -237,6 +241,7 @@ class HomeActivity : Activity(), Apps.Listener {
         unregisterReceiver(ticker)
         live.stop()
         widgets.stop()
+        switches.stop()
         grid.removeCallbacks(flipper)
         grid.exitEdit()
         grid.closeFolder(animate = false)

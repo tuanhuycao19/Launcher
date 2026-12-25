@@ -13,8 +13,8 @@ android {
         applicationId = "app.glasstile.launcher"
         minSdk = 28
         targetSdk = 35
-        versionCode = 5
-        versionName = "1.4"
+        versionCode = 6
+        versionName = "1.5"
     }
 
     // Play Protect refuses to install sideloaded apps that declare a notification listener or an

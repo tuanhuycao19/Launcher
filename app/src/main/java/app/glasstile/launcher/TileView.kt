@@ -104,7 +104,7 @@ class TileView(context: Context, private val style: TileStyle, tile: Tile) : Fra
         }
         if (now == null || !canPeek()) resetPeek()
         contentDescription = listOfNotNull(
-            a?.label ?: tile.label, style.live.countdownText(tile), now?.count?.toString(), now?.title,
+            a?.label ?: tile.label, style.live.stateText(tile), now?.count?.toString(), now?.title,
         ).joinToString(", ")
         invalidate()
     }
@@ -207,7 +207,7 @@ class TileView(context: Context, private val style: TileStyle, tile: Tile) : Fra
         style.backdrop.drawGlass(canvas, w, h, x, y, style.corner, tile.color ?: style.accent, style.opacity)
         if (widget != null) return
         if (tile.isBuiltIn && tile.key != Tile.CLOCK) {
-            if (style.live.draw(canvas, tile, w, h, style.corner)) postInvalidateOnAnimation()
+            if (style.live.draw(canvas, tile, w, h, style.corner, tile.color ?: style.accent)) postInvalidateOnAnimation()
             return
         }
 

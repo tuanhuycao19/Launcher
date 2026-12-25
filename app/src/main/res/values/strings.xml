@@ -124,4 +124,12 @@
     <string name="month">Tháng</string>
     <string name="year">Năm</string>
     <string name="date_invalid">Ngày này không có thật</string>
+    <string name="switches">Công tắc nhanh</string>
+    <string name="torch">Đèn pin</string>
+    <string name="wifi">Wi-Fi</string>
+    <string name="bluetooth">Bluetooth</string>
+    <string name="volume">Âm lượng</string>
+    <string name="on">Bật</string>
+    <string name="off">Tắt</string>
+    <string name="switch_failed">Không thực hiện được. Có thể camera đang được dùng.</string>
 </resources>

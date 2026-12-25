@@ -29,6 +29,7 @@ class SpecialTiles(
     private val prefs: Prefs,
     private val live: LiveTiles,
     private val widgets: Widgets,
+    private val switches: Switches,
     private val pinnedKeys: () -> Set<String>,
     private val pin: (Tile) -> Unit,
     private val update: (TileView, Tile) -> Unit,
@@ -53,10 +54,15 @@ class SpecialTiles(
             Tile(Tile.MUSIC, str(R.string.music), TileSize.WIDE)
                 .takeIf { activity.resources.getBoolean(R.bool.live_tiles) },
         ).filter { it.key !in pinned }
-        val names = choices.map { it.label } + str(R.string.countdown) + str(R.string.widget)
+        val left = Switch.entries.filter { switches.exists(it) && Tile.switchKey(it) !in pinned }
+        val more = listOfNotNull(
+            (R.string.switches to { askSwitches(left) }).takeIf { left.isNotEmpty() },
+            R.string.countdown to { askCountdown(null) },
+            R.string.widget to { pickWidget() },
+        )
+        val names = choices.map { it.label } + more.map { str(it.first) }
         AlertDialog.Builder(activity).setTitle(R.string.add_tile).setItems(names.toTypedArray()) { _, i ->
-            if (i == choices.size) return@setItems askCountdown(null)
-            if (i > choices.size) return@setItems pickWidget()
+            if (i >= choices.size) return@setItems more[i - choices.size].second()
             pin(choices[i])
             when (choices[i].key) {
                 Tile.CALENDAR -> if (!live.canReadCalendar) askCalendar()
@@ -64,6 +70,16 @@ class SpecialTiles(
                 Tile.PHOTOS -> pickPhotos()
             }
         }.show()
+    }
+
+    private fun askSwitches(left: List<Switch>) {
+        val chosen = BooleanArray(left.size) { true }
+        AlertDialog.Builder(activity).setTitle(R.string.switches)
+            .setMultiChoiceItems(left.map { str(it.label) }.toTypedArray(), chosen) { _, i, on -> chosen[i] = on }
+            .setPositiveButton(R.string.pin) { _, _ ->
+                left.filterIndexed { i, _ -> chosen[i] }.forEach { pin(Tile(Tile.switchKey(it), str(it.label), TileSize.SMALL)) }
+            }
+            .setNegativeButton(android.R.string.cancel, null).show()
     }
 
     // ---- Tapping ------------------------------------------------------------------------------
@@ -86,6 +102,7 @@ class SpecialTiles(
                 if (live.photo == null) pickPhotos() else open(main(Intent.CATEGORY_APP_GALLERY))
             v.tile.key == Tile.MUSIC -> tapMusic(v)
             v.tile.isCountdown -> askCountdown(v)
+            v.tile.switch != null -> if (!switches.tap(v.tile.switch!!)) toast(R.string.switch_failed)
             v.tile.widgetId != null -> Unit // The widget handles its own touches.
             else -> return false
         }

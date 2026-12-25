@@ -18,6 +18,14 @@ jobs:
           distribution: temurin
           java-version: 17
           cache: gradle
+      # Maven Central sometimes refuses GitHub's runners for a moment. Only the downloads are retried.
+      - name: Fetch dependencies
+        run: |
+          for try in 1 2 3; do
+            ./gradlew compileStandardDebugUnitTestKotlin --console=plain && exit 0
+            sleep $((try * 20))
+          done
+          exit 1
       - name: Test and build
         run: ./gradlew testStandardDebugUnitTest assembleRelease --console=plain
       - name: Name the APKs

@@ -154,17 +154,24 @@ class LivePainter(
             box.set(0f, 0f, w, h)
             c.drawRoundRect(box, corner, corner, fill)
         }
+        if (!withoutIcon) switchIcon(c, s, size, w, h)
+        if (size == TileSize.SMALL) return
+        val state = switches.stateText(s)
+        line(c, state, w - pad - width(state, 13 * dp), h - pad, 13 * dp, w, alpha = 215)
+        line(c, context.getString(s.label), pad, h - pad, 13 * dp, w - 3 * pad - width(state, 13 * dp))
+    }
+
+    /** Set for a tile whose icon the flood has taken. */
+    var withoutIcon = false
+
+    fun switchIcon(c: Canvas, s: Switch, size: TileSize, w: Float, h: Float) {
         val small = size == TileSize.SMALL
         val r = h * if (small) 0.23f else 0.18f
         val cy = if (small) h / 2 else h * 0.44f
         val icon = icons.getOrPut(s) { context.getDrawable(s.icon)!!.mutate() }
         icon.setBounds((w / 2 - r).toInt(), (cy - r).toInt(), (w / 2 + r).toInt(), (cy + r).toInt())
-        icon.alpha = if (on) 255 else 140
+        icon.alpha = if (switches.isOn(s)) 255 else 140
         icon.draw(c)
-        if (small) return
-        val state = switches.stateText(s)
-        line(c, state, w - pad - width(state, 13 * dp), h - pad, 13 * dp, w, alpha = 215)
-        line(c, context.getString(s.label), pad, h - pad, 13 * dp, w - 3 * pad - width(state, 13 * dp))
     }
 
     private val icons = HashMap<Switch, Drawable>()

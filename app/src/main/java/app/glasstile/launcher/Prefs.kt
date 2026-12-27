@@ -84,6 +84,11 @@ class Prefs(context: Context) {
         get() = store.getInt("waterSpeed", 100)
         set(v) = store.edit().putInt("waterSpeed", v).apply()
 
+    /** End each shower with a flood that takes the icons, which then come back. */
+    var waterFlood: Boolean
+        get() = store.getBoolean("waterFlood", true)
+        set(v) = store.edit().putBoolean("waterFlood", v).apply()
+
     /** How much water bends the tiles, 0..100. */
     var waterBend: Int
         get() = store.getInt("waterBend", 60)

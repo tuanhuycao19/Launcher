@@ -202,6 +202,14 @@ class HomeActivity : Activity(), Apps.Listener {
                 grid.edges((-dy).toInt(), (start.height - dy).toInt(), dy)
             }
             corner = { style.corner }
+            icons = {
+                val dy = (start.paddingTop - start.scrollY).toFloat()
+                grid.looseIcons((-dy).toInt(), (start.height - dy).toInt(), dy)
+            }
+            page = {
+                backdropView.draw(it)
+                pager.draw(it)
+            }
             onRunning = startBar::setWaterRunning
         }
         val root = FrameLayout(this).apply {
@@ -247,6 +255,7 @@ class HomeActivity : Activity(), Apps.Listener {
     private fun toggleWater() {
         if (!water.running) {
             water.speed = prefs.waterSpeed / 100f
+            water.flood = prefs.waterFlood
             water.softness = prefs.waterBend / 100f
             grid.exitEdit()
             pager.show(0)

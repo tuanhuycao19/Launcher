@@ -105,6 +105,7 @@ class SettingsActivity : Activity() {
 
         header(R.string.water_heading)
         toggle(R.string.water_show, prefs.waterButton) { prefs.waterButton = it }
+        toggle(R.string.water_flood, prefs.waterFlood) { prefs.waterFlood = it }
         slider(R.string.water_speed, prefs.waterSpeed, 200, min = 30) { prefs.waterSpeed = it }
         slider(R.string.water_bend, prefs.waterBend, 100) { prefs.waterBend = it }
 

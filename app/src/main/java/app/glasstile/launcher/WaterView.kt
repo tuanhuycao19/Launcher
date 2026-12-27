@@ -13,11 +13,13 @@ import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.view.Choreographer
+import android.view.HapticFeedbackConstants
 import android.view.View
 import java.nio.IntBuffer
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
 import kotlin.math.max
+import kotlin.math.min
 
 /**
  * Lies over the Start page and shows a [WaterSim]. Each frame is worked out on a background thread
@@ -35,11 +37,22 @@ class WaterView(context: Context, private val backdrop: Backdrop) : View(context
     var corner: () -> Float = { 0f }
     var onRunning: (Boolean) -> Unit = {}
 
-    private class Shower(val sim: WaterSim, val painter: WaterPainter) {
+    /** Whether a shower ends in a flood that takes the icons. */
+    var flood = true
+    var icons: () -> List<LooseIcon> = { emptyList() }
+
+    /** Draws the page without its icons, for what is seen through the flood. */
+    var page: (Canvas) -> Unit = {}
+
+    private class Shower(val sim: WaterSim, val painter: WaterPainter, val flood: Flood? = null) {
         val bitmaps = Array(2) { Bitmap.createBitmap(painter.w, painter.h, Bitmap.Config.ARGB_8888) }
         val buffer: IntBuffer = IntBuffer.wrap(painter.pixels)
         var front = 0
     }
+
+    private var lost: List<LooseIcon> = emptyList()
+    private var poses: List<Flood.Pose> = emptyList()
+    private var revival: Revival? = null
 
     private var shower: Shower? = null
     private var job: Future<*>? = null
@@ -49,6 +62,9 @@ class WaterView(context: Context, private val backdrop: Backdrop) : View(context
     private val dp = resources.displayMetrics.density
     private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
     private val target = RectF()
+    private val box = RectF()
+    private val iconPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+    private val veil = Paint(Paint.FILTER_BITMAP_FLAG)
     private val sensors = context.getSystemService(SensorManager::class.java)
     private var tilt = 0f
 
@@ -61,7 +77,7 @@ class WaterView(context: Context, private val backdrop: Backdrop) : View(context
         override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
     }
 
-    val running get() = shower != null
+    val running get() = shower != null || revival != null
 
     init {
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -71,7 +87,9 @@ class WaterView(context: Context, private val backdrop: Backdrop) : View(context
     /** Starts pouring, or turns the water off and lets it drain. */
     fun toggle() {
         val s = shower
-        if (s == null) start() else {
+        if (s == null || s.flood != null) {
+            if (running) stop() else start()
+        } else {
             job?.get() // The simulation is not thread safe; at most one frame of waiting.
             s.sim.pouring = !s.sim.pouring && s.sim.opacity == 1f
             if (s.sim.pouring) poured = 0f
@@ -82,6 +100,7 @@ class WaterView(context: Context, private val backdrop: Backdrop) : View(context
         val parent = parent as View
         if (parent.width == 0) return
         val sim = WaterSim(parent.width / dp, parent.height / dp)
+        if (flood) sim.linger = 3.2f
         val painter = WaterPainter(sim, redLow)
         backdrop.sharp?.let { b ->
             val small = Bitmap.createScaledBitmap(b, painter.w, painter.h, true)
@@ -98,9 +117,13 @@ class WaterView(context: Context, private val backdrop: Backdrop) : View(context
     }
 
     fun stop() {
-        if (shower == null) return
+        if (!running) return
         Choreographer.getInstance().removeFrameCallback(frame)
         sensors?.unregisterListener(gravity)
+        revival = null
+        lost.forEach { it.view.iconAway = false }
+        lost = emptyList()
+        poses = emptyList()
         shower = null // A frame still being worked out ends on its own.
         job = null
         visibility = GONE
@@ -109,10 +132,56 @@ class WaterView(context: Context, private val backdrop: Backdrop) : View(context
         onRunning(false)
     }
 
+    private fun startFlood() {
+        bent.forEach { it.warp = null }
+        bent = emptyList()
+        lost = icons()
+        val f = Flood(width / dp, height / dp, lost, dp, redLow)
+        lost.forEach { it.view.iconAway = true }
+        if (backdrop.sharp != null) {
+            // Seen from the page itself, so that tiles and text waver under the water.
+            val small = Bitmap.createBitmap(f.painter.w, f.painter.h, Bitmap.Config.ARGB_8888)
+            val c = Canvas(small)
+            c.scale(f.painter.w / width.toFloat(), f.painter.h / height.toFloat())
+            // Pictures kept in graphics memory cannot be drawn here; the background alone will do.
+            if (runCatching { page(c) }.isFailure) backdrop.drawFull(c, width, height, 0f)
+            f.painter.behind = IntArray(f.painter.w * f.painter.h)
+                .also { small.getPixels(it, 0, f.painter.w, 0, 0, f.painter.w, f.painter.h) }
+        }
+        poses = f.poses()
+        paint.alpha = 255
+        shower = Shower(f.sim, f.painter, f)
+        performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        invalidate()
+    }
+
+    /** The flood is over: a breath of silence, then the icons return. */
+    private fun startRevival() {
+        shower = null
+        poses = emptyList()
+        revival = Revival(lost, dp).also { it.advance(-0.45f) }
+        invalidate()
+    }
+
+    private fun revive(r: Revival, seconds: Float) {
+        for (icon in r.advance(seconds)) {
+            icon.view.iconAway = false
+            performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        }
+        invalidate()
+        if (r.finished) stop()
+    }
+
     private val frame = object : Choreographer.FrameCallback {
         override fun doFrame(now: Long) {
-            val s = shower ?: return
+            if (!running) return
             Choreographer.getInstance().postFrameCallback(this)
+            revival?.let {
+                revive(it, min(0.05f, (now - last) / 1e9f))
+                last = now
+                return
+            }
+            val s = shower ?: return
             if (job?.isDone == false) return // Too slow for this frame: keep showing the last one.
             if (job != null) {
                 s.front = 1 - s.front
@@ -121,7 +190,27 @@ class WaterView(context: Context, private val backdrop: Backdrop) : View(context
                 val scale = dp * s.sim.opacity
                 if (s.sim.softness > 0) bent.forEachIndexed { i, v -> v.warp = s.sim.soft.getOrNull(i)?.let { TileWarp(it, scale) } }
             }
-            if (s.sim.finished) return stop()
+            if (s.flood != null) {
+                poses = s.flood.poses()
+                if (s.flood.finished) {
+                    job = null
+                    return if (lost.isEmpty()) stop() else startRevival()
+                }
+                val seconds = (now - last) / 1e9f
+                last = now
+                val back = s.bitmaps[1 - s.front]
+                job = worker.submit {
+                    s.flood.advance(seconds * speed)
+                    s.painter.paint()
+                    s.buffer.rewind()
+                    back.copyPixelsFromBuffer(s.buffer)
+                }
+                return
+            }
+            if (s.sim.finished) {
+                job = null
+                return if (flood) startFlood() else stop()
+            }
             val seconds = if (last == 0L) 1 / 60f else (now - last) / 1e9f
             last = now
             poured += seconds * max(speed, 0.6f) // Slow water takes longer, within reason.
@@ -146,9 +235,24 @@ class WaterView(context: Context, private val backdrop: Backdrop) : View(context
     }
 
     override fun onDraw(canvas: Canvas) {
+        revival?.draw(canvas)
         val s = shower ?: return
         target.set(0f, 0f, width.toFloat(), height.toFloat())
         canvas.drawBitmap(s.bitmaps[s.front], null as Rect?, target, paint)
+        if (s.flood == null) return
+        poses.forEachIndexed { i, p ->
+            val icon = lost.getOrNull(i) ?: return@forEachIndexed
+            canvas.save()
+            canvas.translate(p.x, p.y)
+            canvas.rotate(p.angle)
+            canvas.scale(p.flip, 1f)
+            box.set(-icon.home.width() / 2, -icon.home.height() / 2, icon.home.width() / 2, icon.home.height() / 2)
+            canvas.drawBitmap(icon.bitmap, null, box, iconPaint)
+            canvas.restore()
+        }
+        // A thin layer of the same water over the icons puts them in it, not on it.
+        veil.alpha = 105
+        canvas.drawBitmap(s.bitmaps[s.front], null as Rect?, target, veil)
     }
 
     fun destroy() {

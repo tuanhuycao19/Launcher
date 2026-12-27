@@ -254,6 +254,7 @@ class TileView(context: Context, private val style: TileStyle, tile: Tile) : Fra
     /** Everything on top of the glass. */
     private fun drawFace(canvas: Canvas, w: Float, h: Float) {
         if (tile.isBuiltIn && tile.key != Tile.CLOCK) {
+            style.live.withoutIcon = iconAway
             if (style.live.draw(canvas, tile, w, h, style.corner, tile.color ?: style.accent)) postInvalidateOnAnimation()
             return
         }
@@ -275,16 +276,52 @@ class TileView(context: Context, private val style: TileStyle, tile: Tile) : Fra
         canvas.restore()
     }
 
+    private fun placeIcon(w: Float, h: Float) {
+        val small = tile.size == TileSize.SMALL
+        val s = h * if (small) 0.58f else 0.40f
+        val cy = if (small) h / 2 else h * 0.46f
+        iconBox.set(w / 2 - s / 2, cy - s / 2, w / 2 + s / 2, cy + s / 2)
+    }
+
+    /** True while the flood has the icon. */
+    var iconAway = false
+        set(v) {
+            if (field == v) return
+            field = v
+            faceAt = 0
+            invalidate()
+        }
+
+    /** The icon as a thing of its own, placed relative to this tile; null if there is none to take. */
+    fun looseIcon(): Pair<Bitmap, RectF>? {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        if (w == 0f || peek > 0f) return null // A tile that shows a message keeps it.
+        val area = RectF(0f, 0f, w, h)
+        if (tile.isFolder || tile.switch != null) {
+            // Several small pictures, or one drawn by the painter: take a copy of the tile's face.
+            val side = kotlin.math.min(width, height)
+            val b = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
+            val c = Canvas(b)
+            c.translate(-(w - side) / 2, 0f)
+            if (tile.isFolder) drawFolder(c, w, h) else style.live.switchIcon(c, tile.switch!!, tile.size, w, h)
+            area.set((w - side) / 2, 0f, (w + side) / 2, side.toFloat())
+            return b to area
+        }
+        if (tile.isBuiltIn || tile.widgetId != null) return null
+        val icon = style.apps.icon(tile) ?: return null
+        placeIcon(w, h)
+        return icon to RectF(iconBox)
+    }
+
     private fun drawApp(canvas: Canvas, w: Float, h: Float) {
         val a = app
         val small = tile.size == TileSize.SMALL
-        val icon = if (tile.isFolder) null else style.apps.icon(tile)
-        val s = h * if (small) 0.58f else 0.40f
-        val cy = if (small) h / 2 else h * 0.46f
+        val icon = if (tile.isFolder || iconAway) null else style.apps.icon(tile)
         val count = if (tile.isFolder) folderCount else live?.count ?: 0
-        if (tile.isFolder) drawFolder(canvas, w, h)
+        if (tile.isFolder && !iconAway) drawFolder(canvas, w, h)
         if (icon != null) {
-            iconBox.set(w / 2 - s / 2, cy - s / 2, w / 2 + s / 2, cy + s / 2)
+            placeIcon(w, h)
             canvas.drawBitmap(icon, null, iconBox, iconPaint)
         }
         val badge = if (count > 99) "99+" else count.toString()

@@ -1,6 +1,7 @@
 package app.glasstile.launcher
 
 import java.util.Random
+import java.util.stream.IntStream
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -11,9 +12,15 @@ import kotlin.math.sqrt
  * Water poured over the tiles: a particle fluid (double density relaxation, after Clavet et al.)
  * that collides with the tiles, so it can only run through the gaps between them.
  *
+ * As a [flood] it is one broad wave without tiles to stop it.
+ *
  * Lengths are in dp, times in seconds. Not thread safe.
  */
-class WaterSim(val width: Float, val height: Float, seed: Long = System.nanoTime()) {
+class WaterSim(val width: Float, val height: Float, seed: Long = System.nanoTime(), private val flood: Boolean = false) {
+    /** The slow, coarse flood can do with longer steps. */
+    private val dt = if (flood) 1f / 60 else 1f / 120
+    private val most = if (flood) FLOOD_MAX else MAX
+
     /** Tiles as left, top, right, bottom. */
     var tiles = FloatArray(0)
         private set
@@ -46,48 +53,52 @@ class WaterSim(val width: Float, val height: Float, seed: Long = System.nanoTime
     var time = 0f
         private set
 
-    val x = FloatArray(MAX)
-    val y = FloatArray(MAX)
-    val vx = FloatArray(MAX)
-    val vy = FloatArray(MAX)
-    private val px = FloatArray(MAX)
-    private val py = FloatArray(MAX)
-    private val run = FloatArray(MAX) // Which way it runs along a tile's top.
-    private val wall = ByteArray(MAX) // Side on which it slides down a tile: -1, 0 or 1.
+    val x = FloatArray(most)
+    val y = FloatArray(most)
+    val vx = FloatArray(most)
+    val vy = FloatArray(most)
+    private val px = FloatArray(most)
+    private val py = FloatArray(most)
+    private val run = FloatArray(most) // Which way it runs along a tile's top.
+    private val wall = ByteArray(most) // Side on which it slides down a tile: -1, 0 or 1.
     private val rnd = Random(seed)
     private var owed = 0f
 
     private val cols = (width / H).toInt() + 3
     private val rows = ((height + 2 * ABOVE) / H).toInt() + 3
     private val cellStart = IntArray(cols * rows + 1)
-    private val cellOf = IntArray(MAX)
-    private val sorted = IntArray(MAX)
+    private val cellOf = IntArray(most)
+    private val sorted = IntArray(most)
     private val near = IntArray(NEAR)
     private val nearQ = FloatArray(NEAR)
     private var debt = 0f
     private var stopped = 0f
 
     /** True once the water is gone. A few drops always linger, so there is a time limit. */
-    val finished get() = !pouring && ((count == 0 && deepest < 0.15f) || stopped > LINGER)
+    val finished get() = !pouring && ((count == 0 && deepest < 0.15f) || stopped > linger)
+
+    /** How long the last drops are left to drain. */
+    var linger = LINGER
 
     /** Falls to 0 over the last second. */
-    val opacity get() = ((LINGER - stopped) / 1f).coerceIn(0f, 1f)
+    val opacity get() = ((linger - stopped) / 1f).coerceIn(0f, 1f)
 
     fun advance(seconds: Float) {
-        debt = min(debt + seconds, 6 * DT) // A slow phone gets slow motion, not an explosion.
-        while (debt >= DT) {
-            debt -= DT
+        debt = min(debt + seconds, 6 * dt) // A slow phone gets slow motion, not an explosion.
+        while (debt >= dt) {
+            debt -= dt
             step()
         }
     }
 
     private fun step() {
-        time += DT
-        if (pouring) pour() else stopped += DT
+        time += dt
+        if (pouring) pour() else stopped += dt
         val gx = tilt * GRAVITY * 0.7f
         for (i in 0 until count) {
-            vx[i] += gx * DT
-            vy[i] += GRAVITY * DT
+            vx[i] += gx * dt
+            vy[i] += GRAVITY * dt
+            if (flood) swirl(i)
         }
         index() // Also counts particles that were just added or removed.
         smoothSpeeds()
@@ -99,30 +110,31 @@ class WaterSim(val width: Float, val height: Float, seed: Long = System.nanoTime
                 vx[i] *= MAX_SPEED / s
                 vy[i] *= MAX_SPEED / s
             }
-            x[i] += vx[i] * DT
-            y[i] += vy[i] * DT
+            x[i] += vx[i] * dt
+            y[i] += vy[i] * dt
         }
         index()
         relax()
         var i = 0
         while (i < count) {
             collide(i)
-            vx[i] = (x[i] - px[i]) / DT
-            vy[i] = (y[i] - py[i]) / DT
+            vx[i] = (x[i] - px[i]) / dt
+            vy[i] = (y[i] - py[i]) / dt
             touchTiles(i)
             if (y[i] > height + 12) remove(i) else i++
         }
         deepest = 0f
         // Tiles firm up once the tap is closed, and push the last water out.
         val give = softness * (1 - stopped / 2.5f).coerceIn(0f, 1f)
-        for (s in soft) deepest = max(deepest, s.move(DT, give))
+        for (s in soft) deepest = max(deepest, s.move(dt, give))
     }
 
     /** A few uneven streams that wander and swell. */
     private fun pour() {
+        if (flood) return pourFlood()
         val strength = min(1f, time / 0.4f)
-        owed += RATE * strength * DT
-        while (owed >= 1 && count < MAX) {
+        owed += RATE * strength * dt
+        while (owed >= 1 && count < most) {
             owed--
             val s = rnd.nextInt(STREAMS)
             val center = width * ((s + 0.5f) / STREAMS + 0.09f * sin(time * (0.7f + 0.23f * s) + s * 2.1f))
@@ -135,6 +147,29 @@ class WaterSim(val width: Float, val height: Float, seed: Long = System.nanoTime
             wall[i] = 0
         }
         owed = min(owed, 4f)
+    }
+
+    /** The whole width at once, with a ragged front. */
+    private fun pourFlood() {
+        owed += FLOOD_RATE * dt
+        while (owed >= 1 && count < most) {
+            owed--
+            val i = count++
+            x[i] = 1.5f + rnd.nextFloat() * (width - 3)
+            y[i] = -3 - rnd.nextFloat() * 9
+            vx[i] = rnd.nextGaussian().toFloat() * 25
+            vy[i] = 150 + rnd.nextFloat() * 60
+            run[i] = 1f
+            wall[i] = 0
+        }
+        owed = min(owed, 4f)
+    }
+
+    /** Drag from the ground, uneven so that the wave has tongues, and slow eddies. */
+    private fun swirl(i: Int) {
+        val lane = 1 + 0.2f * sin(x[i] * 0.075f + 1.3f) + 0.12f * sin(x[i] * 0.21f + time * 2)
+        vy[i] -= vy[i] * GRAVITY / (180f * lane) * dt
+        vx[i] += (75 * sin(y[i] * 0.045f + time * 3.1f) * sin(x[i] * 0.05f + time) - vx[i]) * 4 * dt
     }
 
     private fun remove(i: Int) {
@@ -215,7 +250,8 @@ class WaterSim(val width: Float, val height: Float, seed: Long = System.nanoTime
                 density += w * w
                 close += w * w * w
             }
-            val p = STIFF * (density - REST)
+            // A flood spreads over everything; only small water draws itself together.
+            val p = STIFF * (density - REST) * if (flood && density < REST) 0.12f else 1f
             val pn = STIFF_NEAR * close
             var mx = 0f
             var my = 0f
@@ -223,7 +259,7 @@ class WaterSim(val width: Float, val height: Float, seed: Long = System.nanoTime
                 val j = near[k]
                 val q = nearQ[k]
                 val w = 1 - q
-                val push = (DT * DT * (p * w + pn * w * w)).coerceIn(-0.25f, 0.5f) * 0.5f
+                val push = (dt * dt * (p * w + pn * w * w)).coerceIn(-0.25f, 0.5f) * 0.5f
                 var dx = x[j] - x[i]
                 var dy = y[j] - y[i]
                 val d = q * H
@@ -331,12 +367,12 @@ class WaterSim(val width: Float, val height: Float, seed: Long = System.nanoTime
                     if (touching) edge?.press(along, 0.6f + (abs(vx[i]) + abs(vy[i])) / 500)
                     // Wet glass holds on to water.
                     if (!touching) {
-                        val pull = CLING * (1 - (d - SKIN) / (REACH - SKIN)) * DT
+                        val pull = CLING * (1 - (d - SKIN) / (REACH - SKIN)) * dt
                         vx[i] -= nx * pull
                         vy[i] -= ny * pull * 0.6f
                     }
                     if (ny < -0.7f && touching) {
-                        vx[i] += (run[i] * 900 - vx[i] * 2.6f) * DT
+                        vx[i] += (run[i] * 900 - vx[i] * 2.6f) * dt
                         if (abs(vx[i]) > 40) run[i] = if (vx[i] > 0) 1f else -1f
                     } else if (abs(nx) > 0.7f && touching) {
                         vy[i] *= 0.985f
@@ -361,8 +397,9 @@ class WaterSim(val width: Float, val height: Float, seed: Long = System.nanoTime
 
     companion object {
         private const val LINGER = 7f
+        private const val FLOOD_RATE = 3300f
+        private const val FLOOD_MAX = 3600
         const val MAX = 2200
-        private const val DT = 1f / 120
         private const val GRAVITY = 1250f
         private const val MAX_SPEED = 620f
         private const val RATE = 560f
@@ -389,9 +426,20 @@ class WaterSim(val width: Float, val height: Float, seed: Long = System.nanoTime
  * Turns the particles into a picture of water: refraction, shine and foam. [redLow] is how bitmaps
  * keep their pixels in memory: red in the lowest byte, or blue.
  */
-class WaterPainter(private val sim: WaterSim, private val redLow: Boolean) {
-    val w = max(1, (sim.width * SCALE).toInt())
-    val h = max(1, (sim.height * SCALE).toInt())
+class WaterPainter(
+    private val sim: WaterSim,
+    private val redLow: Boolean,
+    /** Pixels per dp of the simulation. */
+    private val scale: Float = 1.4f,
+    /** How far light is bent, in dp. */
+    private val bend: Float = 15f,
+    /** How far a particle's water reaches, in dp. */
+    private val blob: Float = 4.4f,
+    /** White water where it is thin and ragged, 0..1. */
+    private val froth: Float = 0f,
+) {
+    val w = max(1, (sim.width * scale).toInt())
+    val h = max(1, (sim.height * scale).toInt())
 
     /** The picture, laid out as bitmaps keep it in memory, premultiplied. */
     val pixels = IntArray(w * h)
@@ -401,7 +449,6 @@ class WaterPainter(private val sim: WaterSim, private val redLow: Boolean) {
 
     /** The pixels that hold any water at all; the rest of the screen costs nothing. */
     private val wet = IntArray(w * h)
-    private var wetCount = 0
     private val field = FloatArray(w * h)
     private val foam = FloatArray(w * h)
     /** 0 outside the tiles, 1 well inside, n + 2 near an edge of tile n, where dents decide. */
@@ -426,27 +473,48 @@ class WaterPainter(private val sim: WaterSim, private val redLow: Boolean) {
         val tp = maskFor[t + 1] + inset
         val rt = maskFor[t + 2] - inset
         val b = maskFor[t + 3] - inset
-        for (row in max(0, (tp * SCALE).toInt() + 1)..min(h - 1, (b * SCALE).toInt())) {
-            val yy = row / SCALE
+        for (row in max(0, (tp * scale).toInt() + 1)..min(h - 1, (b * scale).toInt())) {
+            val yy = row / scale
             val e = max(0f, max(tp + r - yy, yy - (b - r)))
             val cut = r - sqrt(max(0f, r * r - e * e))
-            val from = max(0, ((l + cut) * SCALE).toInt() + 1)
-            val to = min(w - 1, ((rt - cut) * SCALE).toInt())
+            val from = max(0, ((l + cut) * scale).toInt() + 1)
+            val to = min(w - 1, ((rt - cut) * scale).toInt())
             if (to > from) dry.fill(value, row * w + from, row * w + to + 1)
         }
     }
 
+    /** The screen is worked on in bands of rows, side by side on the processor's cores. */
+    private val bands = 4
+    private val wetCount = IntArray(bands)
+    private fun rowOf(band: Int) = h * band / bands
+
+    private inline fun share(crossinline job: (Int) -> Unit) = IntStream.range(0, bands).parallel().forEach { job(it) }
+
     fun paint() {
         mask()
-        for (k in 0 until wetCount) {
+        phase = sim.time
+        share(::gather)
+        // Looks at the tiles' dents through the simulation, which is not safe to share.
+        if (sim.tiles.isEmpty()) share(::shadeBand) else for (b in 0 until bands) shadeBand(b)
+    }
+
+    /** Adds up the water of all particles that reach into a band. */
+    private fun gather(band: Int) {
+        val rows = rowOf(band)
+        val rowEnd = rowOf(band + 1) - 1
+        val first = rows * w
+        for (k in first until first + wetCount[band]) {
             val p = wet[k]
             field[p] = 0f
             foam[p] = 0f
             pixels[p] = 0
         }
-        wetCount = 0
-        val r = BLOB * SCALE
+        var n = first
+        val r = blob * scale
+        val inv = 1 / (r * r)
         for (i in 0 until sim.count) {
+            val cy = sim.y[i] * scale
+            if (cy < rows - r * 2.6f || cy > rowEnd + r * 2.6f) continue
             val speed = sqrt(sim.vx[i] * sim.vx[i] + sim.vy[i] * sim.vy[i])
             // Fast water is drawn out along its path.
             val s = min(1f, speed / 500)
@@ -455,32 +523,36 @@ class WaterPainter(private val sim: WaterSim, private val redLow: Boolean) {
             val along = 1 / (1 + 1.5f * s)
             val across = 1 + 0.25f * s
             val white = s * s
-            val cx = sim.x[i] * SCALE
-            val cy = sim.y[i] * SCALE
+            val cx = sim.x[i] * scale
             // The box around the tilted ellipse.
             val ex = r * sqrt(ux * ux / (along * along) + uy * uy / (across * across))
             val ey = r * sqrt(uy * uy / (along * along) + ux * ux / (across * across))
-            val inv = 1 / (r * r)
-            val y0 = max(0, (cy - ey).toInt())
-            val y1 = min(h - 1, (cy + ey).toInt() + 1)
+            val y0 = max(rows, (cy - ey).toInt())
+            val y1 = min(rowEnd, (cy + ey).toInt() + 1)
             val x0 = max(0, (cx - ex).toInt())
             val x1 = min(w - 1, (cx + ex).toInt() + 1)
-            if (y1 < y0 || x1 < x0) continue
-            for (yy in y0..y1) for (xx in x0..x1) {
-                val dx = xx - cx
+            for (yy in y0..y1) {
                 val dy = yy - cy
-                val a = (dx * ux + dy * uy) * along
-                val b = (dx * uy - dy * ux) * across
-                val q = 1 - (a * a + b * b) * inv
-                if (q <= 0) continue
-                val k = q * q
-                val p = yy * w + xx
-                if (field[p] == 0f) wet[wetCount++] = p
-                field[p] += k
-                foam[p] += k * white
+                for (xx in x0..x1) {
+                    val dx = xx - cx
+                    val a = (dx * ux + dy * uy) * along
+                    val b = (dx * uy - dy * ux) * across
+                    val q = 1 - (a * a + b * b) * inv
+                    if (q <= 0) continue
+                    val k = q * q
+                    val p = yy * w + xx
+                    if (field[p] == 0f) wet[n++] = p
+                    field[p] += k
+                    foam[p] += k * white
+                }
             }
         }
-        for (k in 0 until wetCount) {
+        wetCount[band] = n - first
+    }
+
+    private fun shadeBand(band: Int) {
+        val first = rowOf(band) * w
+        for (k in first until first + wetCount[band]) {
             val p = wet[k]
             val f = field[p]
             val m = dry[p].toInt()
@@ -488,10 +560,15 @@ class WaterPainter(private val sim: WaterSim, private val redLow: Boolean) {
             val xx = p % w
             val yy = p / w
             // Water may lap over a tile's edge by a hair, but not lie on its face.
-            if (m > 1 && sim.covers(m - 2, xx / SCALE, yy / SCALE, 0.9f)) continue
+            if (m > 1 && sim.covers(m - 2, xx / scale, yy / scale, 0.9f)) continue
             if (xx > 0 && yy > 0 && xx < w - 1 && yy < h - 1) pixels[p] = shade(p, xx, yy, f)
         }
     }
+
+    private var phase = 0f
+
+    /** Sine from a table; the argument is in turns. */
+    private fun wave(turns: Float): Float = WAVE[((turns * 256).toInt() % 256 + 256) % 256]
 
     private fun depth(p: Int): Float {
         val f = field[p]
@@ -500,8 +577,19 @@ class WaterPainter(private val sim: WaterSim, private val redLow: Boolean) {
 
     private fun shade(p: Int, xx: Int, yy: Int, f: Float): Int {
         val cover = ((f - EDGE) / 0.22f).coerceAtMost(1f)
-        val gx = depth(p + 1) - depth(p - 1)
-        val gy = depth(p + w) - depth(p - w)
+        var gx = depth(p + 1) - depth(p - 1)
+        var gy = depth(p + w) - depth(p - w)
+        if (froth > 0) {
+            // Ripples that run ahead with the wave, crossing at odd angles.
+            val u = xx / scale / 40
+            val v = yy / scale / 40 - phase * 3.2f
+            val a = wave(u * 1.3f + v * 2.1f + 0.35f * wave(u * 0.7f - v * 0.4f))
+            val b = wave(u * -2.3f + v * 1.7f + 0.3f * wave(u * 0.9f + v * 0.6f))
+            val c = wave(u * 0.6f + v * 4.3f + 0.4f * wave(u * 1.7f))
+            val swell = 0.45f + 0.4f * wave(u * 0.31f + v * 0.27f) // Calm patches between rough ones.
+            gx += (0.055f * a - 0.05f * b + 0.012f * c) * swell
+            gy += (0.07f * a + 0.04f * b + 0.055f * c) * swell
+        }
         // Surface normal: the slope of the water's thickness.
         val steep = 3.4f
         val len = sqrt(gx * gx * steep * steep + gy * gy * steep * steep + 1)
@@ -517,8 +605,8 @@ class WaterPainter(private val sim: WaterSim, private val redLow: Boolean) {
         val back = behind
         val rim = 1 - nz
         if (back != null) {
-            val sx = (xx - nx * 15 * SCALE).toInt().coerceIn(0, w - 1)
-            val sy = (yy - ny * 15 * SCALE).toInt().coerceIn(0, h - 1)
+            val sx = (xx - nx * bend * scale).toInt().coerceIn(0, w - 1)
+            val sy = (yy - ny * bend * scale).toInt().coerceIn(0, h - 1)
             val c = back[sy * w + sx]
             r = (c shr 16 and 255).toFloat()
             g = (c shr 8 and 255).toFloat()
@@ -542,7 +630,11 @@ class WaterPainter(private val sim: WaterSim, private val redLow: Boolean) {
         // Light from the upper left: a hard glint, and a soft glow where it leaves the drop.
         val glint = pow24(max(0f, nx * -0.42f + ny * -0.56f + nz * 0.714f))
         val glow = max(0f, nx * 0.5f + ny * 0.75f) * 0.42f
-        val white = min(0.55f, foam[p] / f * 0.32f * (1 - thick * 0.4f))
+        var white = min(0.55f, foam[p] / f * 0.32f * (1 - thick * 0.4f))
+        if (froth > 0) {
+            val thin = ((1.9f - f) / 1.4f).coerceIn(0f, 1f)
+            white = min(0.85f, white + froth * (thin * thin * 0.8f + rim * 0.35f))
+        }
         val add = glint * 235 + glow * 200
         r += (235 - r) * white + add
         g += (244 - g) * white + add
@@ -563,11 +655,9 @@ class WaterPainter(private val sim: WaterSim, private val redLow: Boolean) {
     }
 
     companion object {
-        /** Pixels per dp. */
-        const val SCALE = 1.4f
+        private val WAVE = FloatArray(256) { sin(it / 256f * 6.2831855f) }
 
-        /** How far a particle's water reaches, in dp, and where the surface is drawn. */
-        private const val BLOB = 4.4f
+        /** Where the surface is drawn. */
         private const val EDGE = 0.42f
     }
 }

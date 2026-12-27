@@ -122,6 +122,12 @@ class TileGrid(context: Context, private val style: TileStyle) : ViewGroup(conte
         return out to seen
     }
 
+    /** Icons of the tiles between [top] and [bottom], placed as in [edges]. */
+    fun looseIcons(top: Int, bottom: Int, dy: Float): List<LooseIcon> =
+        all.filter { it.bottom >= top && it.top <= bottom }.mapNotNull { v ->
+            v.looseIcon()?.let { (b, r) -> LooseIcon(v, b, r.apply { offset(v.left.toFloat(), v.top + dy) }) }
+        }
+
     fun refresh() = all.forEach { it.refresh() }
 
     /** Replaces what a tile shows, wherever it is. */

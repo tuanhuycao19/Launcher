@@ -90,4 +90,25 @@ class WaterTest {
         c.drawBitmap(water, null, all, smooth)
         File("build/screens/$name.png").apply { parentFile!!.mkdirs() }.outputStream().use { out.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
+
+    @Test
+    fun floodPassesInTime() {
+        val flood = Flood(411f, 891f, emptyList(), 2.6f, WaterView.redLow, seed = 3)
+        flood.painter.behind = IntArray(flood.painter.w * flood.painter.h) { 0xFF2A5590.toInt() }
+        var us = 0L
+        var worst = 0L
+        var n = 0
+        while (!flood.finished) {
+            val t0 = System.nanoTime()
+            flood.advance(1 / 60f)
+            flood.painter.paint()
+            val t = (System.nanoTime() - t0) / 1000
+            us += t
+            worst = maxOf(worst, t)
+            n++
+            for (i in 0 until flood.sim.count) assertTrue(flood.sim.x[i].isFinite() && flood.sim.y[i].isFinite())
+        }
+        println("water flood: ${us / n} us per frame, worst $worst, ${n / 60f} s")
+        assertTrue("${n / 60f} s", n in 100..480)
+    }
 }

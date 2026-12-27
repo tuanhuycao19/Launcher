@@ -815,4 +815,43 @@ class HomeScreenTest {
         assertEquals(View.GONE, water.visibility)
         assertEquals(View.GONE, drop.visibility)
     }
+
+    @Test
+    fun floodTakesTheIconsAndTheyComeBack() {
+        Prefs(context).waterSpeed = 200
+        val a = home().get()
+        val water = find<WaterView>(a)
+        val tiles = find<TileGrid>(a).views
+        shot(a, "flood_0") // Loads the icons.
+        org.robolectric.shadows.ShadowChoreographer.setPaused(true)
+        org.robolectric.shadows.ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
+        var frames = 0
+        fun until(what: String, done: () -> Boolean) {
+            while (!done()) {
+                shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16))
+                Thread.sleep(14)
+                assertTrue(what, ++frames < 1500)
+            }
+        }
+        fun more(n: Int) = (frames + n).let { end -> until("frames") { frames >= end } }
+        water.toggle()
+        until("flood") { tiles.any { it.iconAway } }
+        assertTrue(tiles.first { it.tile.key == Tile.CLOCK }.iconAway.not())
+        water.speed = 1f
+        more(28); shot(a, "flood_1")
+        more(30); shot(a, "flood_2")
+        more(40); shot(a, "flood_3")
+        until("first icon back") { tiles.count { it.iconAway } < 8 }
+        shot(a, "flood_4")
+        until("all over") { !water.running }
+        assertTrue(tiles.none { it.iconAway })
+
+        // Pressing the drop during the flood calls it off at once.
+        water.speed = 2f
+        water.toggle()
+        until("second flood") { tiles.any { it.iconAway } }
+        water.toggle()
+        assertFalse(water.running)
+        assertTrue(tiles.none { it.iconAway })
+    }
 }

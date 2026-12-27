@@ -7,6 +7,7 @@ Android launcher (9.0+) theo phong cách Windows Phone, với các ô vuông tro
 - **Nước chảy**: nút giọt nước cạnh nút Start đổ nước qua các khe giữa các ô; nghiêng máy thì nước chảy lệch theo. Các ô mềm, lõm và rung khi nước chạm vào. Cuối đợt, một cơn lũ cuốn các biểu tượng đi rồi chúng hiện lại. Chỉnh tốc độ, độ méo và cơn lũ trong Cài đặt.
 - **Danh sách ứng dụng**: vuốt sang trái; tìm không cần dấu; chạm chữ cái hoặc kéo dọc thanh chữ ở mép phải để cuộn nhanh; có thể đổi sang dạng lưới trong Cài đặt.
 - **Ô động**: số thông báo và nội dung mới nhất (chỉ có ở bản `live`, xem bên dưới; nội dung không rời máy).
+- **Nhóm tự động**: các ô chia theo loại ứng dụng dưới tiêu đề lớn, theo danh sách từ khóa các ứng dụng phổ biến ở Việt Nam (`Groups.kt`), sửa được trong Cài đặt.
 - **Thư mục**: thả một ô vào giữa ô khác để gộp; chạm để mở tại chỗ; chạm tên để đổi.
 - **Lối tắt**: nhấn giữ ứng dụng trong danh sách, bấm + để ghim lối tắt thành ô (cần là launcher mặc định).
 - **Cử chỉ**: vuốt xuống trên Start để tìm kiếm; chạm đúp chỗ trống để khóa màn hình (chỉ bản `live`, cần quyền Trợ năng).

@@ -9,6 +9,7 @@ import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.Typeface
 import android.text.InputType
+import android.text.TextPaint
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
@@ -89,7 +90,7 @@ class TileGrid(context: Context, private val style: TileStyle) : ViewGroup(conte
     private var lastSwapY = 0f
 
     /** Where the dragged tile goes once the finger rests there or lets go. */
-    private data class Place(val inFolder: Boolean, val index: Int)
+    private data class Place(val inFolder: Boolean, val index: Int, val group: String? = null)
     private var plan: Place? = null
     private var mergeTarget: TileView? = null
 
@@ -262,7 +263,7 @@ class TileGrid(context: Context, private val style: TileStyle) : ViewGroup(conte
         target.tile = if (t.isFolder) {
             t.copy(children = t.children + v.tile)
         } else {
-            Tile.folder(context.getString(R.string.folder), t.size, listOf(t, v.tile))
+            Tile.folder(context.getString(R.string.folder), t.size, listOf(t, v.tile)).copy(group = t.group)
         }
         drop(v)
         select(target)
@@ -288,6 +289,47 @@ class TileGrid(context: Context, private val style: TileStyle) : ViewGroup(conte
             .setNegativeButton(android.R.string.cancel, null).show()
     }
 
+    // ---- Groups -------------------------------------------------------------------------------
+
+    /** Names the group of a tile; null while tiles are not grouped. */
+    var groupOf: ((Tile) -> String)? = null
+        set(v) {
+            field = v
+            requestLayout()
+        }
+    val grouped get() = groupOf != null
+
+    private class Section(val id: String?, val label: String?, val views: List<TileView>) {
+        var top = 0f
+        var bottom = 0f
+    }
+
+    private var sections: List<Section> = emptyList()
+
+    /** One section for everything, or one for each group that has tiles, in the groups' order. */
+    private fun makeSections(): List<Section> {
+        val of = groupOf ?: return listOf(Section(null, null, views))
+        val byGroup = views.groupBy { of(it.tile) }
+        return (listOf(Groups.TOP) + Groups.ALL.map { it.id }).mapNotNull { id ->
+            byGroup[id]?.let { Section(id, Groups.labelOf(id), it) }
+        }
+    }
+
+    private val heading = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        textSize = 27 * dp
+        typeface = Typeface.create("sans-serif", Typeface.BOLD)
+        setShadowLayer(6 * dp, 0f, 1 * dp, 0x99000000.toInt())
+    }
+
+    private fun drawHeadings(canvas: Canvas) {
+        for (s in sections) {
+            val label = s.label ?: continue
+            val text = TextUtils.ellipsize(label, heading, width - 2 * side, TextUtils.TruncateAt.END)
+            canvas.drawText(text, 0, text.length, side, s.top + HEADING * dp - 13 * dp, heading)
+        }
+    }
+
     // ---- Layout -------------------------------------------------------------------------------
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
@@ -309,28 +351,36 @@ class TileGrid(context: Context, private val style: TileStyle) : ViewGroup(conte
             bottom = maxOf(bottom, t + th)
         }
 
-        val cells = GridPacker.pack(views.map { it.tile.size }, columns)
-        var bandRow = Int.MAX_VALUE
-        var bandHeight = 0f
-        val folder = views.indexOf(openFolder)
-        if (folder >= 0) {
-            bandRow = GridPacker.rowBelow(cells, views.map { it.tile.size }, folder)
-            val kidCells = GridPacker.pack(kids.map { it.tile.size }, columns)
-            val rows = kids.indices.maxOfOrNull { kidCells[it].row + kids[it].tile.size.h } ?: 1
-            val top = gap + bandRow * pitch
-            val header = 46 * dp
-            kids.forEachIndexed { i, v -> place(v, kidCells[i], top + header) }
-            bandHeight = header + rows * pitch + 2 * gap
-            band.set(0, top.toInt(), w, (top + bandHeight - gap).toInt())
-            title.measure(
-                MeasureSpec.makeMeasureSpec((w - 2 * side).toInt(), MeasureSpec.EXACTLY),
-                MeasureSpec.makeMeasureSpec(header.toInt(), MeasureSpec.EXACTLY),
-            )
-            bottom = band.bottom
-        } else {
-            band.setEmpty()
+        band.setEmpty()
+        sections = makeSections()
+        var y = gap
+        for (section in sections) {
+            section.top = y
+            if (section.label != null) y += HEADING * dp
+            val sizes = section.views.map { it.tile.size }
+            val cells = GridPacker.pack(sizes, columns)
+            var bandRow = Int.MAX_VALUE
+            var bandHeight = 0f
+            val folder = section.views.indexOf(openFolder)
+            if (folder >= 0) {
+                bandRow = GridPacker.rowBelow(cells, sizes, folder)
+                val kidCells = GridPacker.pack(kids.map { it.tile.size }, columns)
+                val rows = kids.indices.maxOfOrNull { kidCells[it].row + kids[it].tile.size.h } ?: 1
+                val top = y + bandRow * pitch
+                val header = 46 * dp
+                kids.forEachIndexed { i, v -> place(v, kidCells[i], top + header) }
+                bandHeight = header + rows * pitch + 2 * gap
+                band.set(0, top.toInt(), w, (top + bandHeight - gap).toInt())
+                title.measure(
+                    MeasureSpec.makeMeasureSpec((w - 2 * side).toInt(), MeasureSpec.EXACTLY),
+                    MeasureSpec.makeMeasureSpec(header.toInt(), MeasureSpec.EXACTLY),
+                )
+                bottom = maxOf(bottom, band.bottom)
+            }
+            section.views.forEachIndexed { i, v -> place(v, cells[i], y + if (cells[i].row >= bandRow) bandHeight else 0f) }
+            y += (cells.indices.maxOfOrNull { cells[it].row + sizes[it].h } ?: 0) * pitch + bandHeight
+            section.bottom = y
         }
-        views.forEachIndexed { i, v -> place(v, cells[i], gap + if (cells[i].row >= bandRow) bandHeight else 0f) }
         setMeasuredDimension(w, resolveSize((bottom + side).toInt(), heightMeasureSpec))
     }
 
@@ -457,9 +507,14 @@ class TileGrid(context: Context, private val style: TileStyle) : ViewGroup(conte
 
         var next = when {
             core -> null
-            over != null -> if (over in kids) Place(true, kids.indexOf(over)) else Place(false, views.indexOf(over))
+            over != null -> if (over in kids) Place(true, kids.indexOf(over)) else Place(false, views.indexOf(over), groupOf?.invoke(over.tile))
             slots[v]?.contains(cx, cy) == true -> null
             band.contains(cx, cy) -> Place(true, Int.MAX_VALUE)
+            // The empty part of a group, or its heading: to the end of that group.
+            grouped -> (sections.firstOrNull { cy < it.bottom } ?: sections.lastOrNull())?.let { s ->
+                val last = s.views.lastOrNull { it !== v }
+                if (last == null) null else Place(false, views.indexOf(last), s.id)
+            }
             cy > (views.filter { it !== v }.maxOfOrNull { slots[it]?.bottom ?: 0 } ?: 0) -> Place(false, Int.MAX_VALUE)
             else -> null
         }
@@ -480,7 +535,10 @@ class TileGrid(context: Context, private val style: TileStyle) : ViewGroup(conte
         val to = if (p.inFolder) kids else views
         val from = if (v in kids) kids else views
         val index = if (p.index == Int.MAX_VALUE) to.size else p.index
-        if (from === to && from.indexOf(v) == index.coerceAtMost(from.lastIndex)) return@Runnable
+        val regroup = p.group != null && groupOf?.invoke(v.tile) != p.group
+        if (!regroup && from === to && from.indexOf(v) == index.coerceAtMost(from.lastIndex)) return@Runnable
+        // Dragged into another group by hand, a tile stays there.
+        if (regroup) v.tile = v.tile.copy(group = p.group)
         from.remove(v)
         to.add(index.coerceAtMost(to.size), v)
         lastSwapX = touchX
@@ -653,6 +711,7 @@ class TileGrid(context: Context, private val style: TileStyle) : ViewGroup(conte
     private val bandPaint = Paint()
 
     override fun dispatchDraw(canvas: Canvas) {
+        drawHeadings(canvas)
         if (openFolder != null && !band.isEmpty) {
             bandPaint.color = 0x66000000
             canvas.drawRect(band, bandPaint)
@@ -723,5 +782,8 @@ class TileGrid(context: Context, private val style: TileStyle) : ViewGroup(conte
         const val RESIZE = 2
         const val MENU = 3
         const val BUTTON = 15f
+
+        /** Height of the line with a group's name, in dp. */
+        const val HEADING = 58
     }
 }

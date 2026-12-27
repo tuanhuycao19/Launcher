@@ -145,4 +145,13 @@
     <string name="water_speed">Tốc độ nước: %1$d%%</string>
     <string name="water_bend">Độ méo của ô khi nước chảy vào: %1$d%%</string>
     <string name="water_flood">Cơn lũ cuốn biểu tượng ở cuối đợt</string>
+    <string name="group_heading">nhóm ô</string>
+    <string name="group_auto_show">Tự động nhóm ô theo loại ứng dụng</string>
+    <string name="group_words">Từ khóa của từng nhóm</string>
+    <string name="group_note">Ứng dụng được xếp theo tên trong danh sách từ khóa. Kéo một ô sang nhóm khác để tự xếp. Tắt đi thì các ô trở về bố cục cũ.</string>
+    <string name="group_hint">Các tên ứng dụng, cách nhau bằng dấu phẩy</string>
+    <string name="group_reset">Mặc định</string>
+    <string name="group_auto">Tự động</string>
+    <string name="move_group">Chuyển sang nhóm khác</string>
+    <string name="save">Lưu</string>
 </resources>

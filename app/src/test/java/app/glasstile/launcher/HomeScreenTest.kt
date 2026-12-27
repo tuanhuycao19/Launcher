@@ -45,6 +45,7 @@ class HomeScreenTest {
     @Before
     fun installApps() {
         Prefs(context).askedDefault = true
+        Prefs(context).autoGroup = false // Has its own test; the others count on the plain layout.
         val shadow = shadowOf(context.getSystemService(LauncherApps::class.java))
         val drawables = listOf(
             android.R.drawable.ic_menu_call, android.R.drawable.ic_dialog_email, android.R.drawable.ic_menu_compass,
@@ -853,5 +854,50 @@ class HomeScreenTest {
         water.toggle()
         assertFalse(water.running)
         assertTrue(tiles.none { it.iconAway })
+    }
+
+    @Test
+    fun tilesGatherUnderHeadings() {
+        Prefs(context).autoGroup = true
+        val c = home()
+        val a = c.get()
+        val grid = find<TileGrid>(a)
+        val before = grid.snapshot()
+        val groupOf = grid.groupOf!!
+        fun groups() = grid.views.associate { it.tile.label to groupOf(it.tile) }
+        assertEquals("talk", groups()["Điện thoại"])
+        assertEquals("photo", groups()["Ảnh"])
+        assertEquals("travel", groups()["Bản đồ"])
+        assertEquals("fun", groups()["YouTube"])
+        assertEquals("tools", groups()["Cài đặt"])
+        shot(a, "groups")
+        fun tile(name: String) = grid.views.last { it.tile.label == name }
+        // The clock stays on top, and each group is below the one before.
+        assertEquals(grid.views.minOf { it.top }, grid.views.first { it.tile.key == Tile.CLOCK }.top)
+        assertTrue(tile("Bản đồ").top >= tile("Điện thoại").bottom + 50 * 2.6f)
+        assertEquals(tile("Điện thoại").top, tile("Tin nhắn").top)
+        assertEquals(before, grid.snapshot()) // Grouping changes no layout data.
+
+        // Dragged into another group by hand, a tile stays there and is remembered.
+        val from = longPress(a, tile("Bản đồ"))
+        val to = tile("Tin nhắn").let { v -> center(v).let { it.first + v.width * 0.42f to it.second } }
+        dragTo(a, from, to)
+        assertEquals("talk", tile("Bản đồ").tile.group)
+        assertEquals("talk", Prefs(a).tiles!!.last { it.label == "Bản đồ" }.group)
+        grid.exitEdit()
+        settle()
+        shot(a, "groups_moved")
+
+        // The user's own words win, and turning it off restores the plain layout.
+        c.pause().stop()
+        Prefs(a).groupWords = mapOf("games" to listOf("Chrome"))
+        c.start().resume()
+        settle()
+        assertEquals("games", grid.groupOf!!(tile("Chrome").tile))
+        c.pause().stop()
+        Prefs(a).autoGroup = false
+        c.start().resume()
+        settle()
+        assertFalse(grid.grouped)
     }
 }

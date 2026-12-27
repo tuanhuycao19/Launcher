@@ -1,6 +1,7 @@
 package app.glasstile.launcher
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.app.role.RoleManager
 import android.content.BroadcastReceiver
 import android.content.ClipData
@@ -42,6 +43,7 @@ class HomeActivity : Activity(), Apps.Listener {
     private lateinit var undoBar: UndoBar
     private lateinit var startBar: StartBar
     private lateinit var water: WaterView
+    private var groups: Groups? = null
     private lateinit var footer: View
     private var insetTop = 0
     private var insetBottom = 0
@@ -202,6 +204,7 @@ class HomeActivity : Activity(), Apps.Listener {
                 grid.edges((-dy).toInt(), (start.height - dy).toInt(), dy)
             }
             corner = { style.corner }
+            headings = { grid.grouped }
             icons = {
                 val dy = (start.paddingTop - start.scrollY).toFloat()
                 grid.looseIcons((-dy).toInt(), (start.height - dy).toInt(), dy)
@@ -232,6 +235,12 @@ class HomeActivity : Activity(), Apps.Listener {
         }
         setContentView(root)
         applyInsets()
+    }
+
+    private fun applyGroups() {
+        val g = if (prefs.autoGroup) Groups(prefs.groupWords) else null
+        groups = g
+        grid.groupOf = g?.let { { tile -> it.of(tile, apps) } }
     }
 
     /** Fits the pages between the system bars and, if it is on, the Start bar. */
@@ -297,6 +306,7 @@ class HomeActivity : Activity(), Apps.Listener {
         startBar.invalidate()
         applyInsets()
         grid.columns = prefs.columns
+        applyGroups()
         apps.whiteIcons = prefs.whiteIcons
         backdrop.update(prefs)
         val saved = prefs.tiles
@@ -374,6 +384,8 @@ class HomeActivity : Activity(), Apps.Listener {
     // ---- Apps ---------------------------------------------------------------------------------
 
     override fun onAppsChanged() {
+        groups?.forget()
+        if (groups != null) grid.requestLayout()
         if (prefs.tiles == null && apps.list.isNotEmpty()) {
             val tiles = apps.defaultTiles(getString(R.string.clock))
             prefs.tiles = tiles
@@ -485,6 +497,7 @@ class HomeActivity : Activity(), Apps.Listener {
         if (shortcuts.isNotEmpty()) menu.separator()
         if (tileView != null) {
             special.addMenuItems(tileView.tile, menu)
+            if (grid.grouped) menu.item(getString(R.string.move_group)) { askGroup(tileView) }
             menu.item(getString(R.string.tile_color)) {
                 Colors.ask(this, tileView.tile.color) { grid.update(tileView, tileView.tile.copy(color = it)) }
             }
@@ -503,6 +516,13 @@ class HomeActivity : Activity(), Apps.Listener {
         val p = IntArray(2)
         anchor.getLocationInWindow(p)
         menu.show(window.decorView, p[0] + (16 * dp).toInt(), p[1], p[1] + anchor.height)
+    }
+
+    private fun askGroup(v: TileView) {
+        val names = listOf(getString(R.string.group_auto)) + Groups.ALL.map { it.label }
+        AlertDialog.Builder(this).setTitle(R.string.move_group).setItems(names.toTypedArray()) { _, i ->
+            grid.update(v, v.tile.copy(group = Groups.ALL.getOrNull(i - 1)?.id))
+        }.show()
     }
 
     private fun hide(app: AppInfo) {

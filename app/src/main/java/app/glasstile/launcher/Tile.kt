@@ -5,7 +5,8 @@ import org.json.JSONObject
 
 /**
  * One tile: an app ([AppInfo.key]), an app shortcut, a folder of tiles, an Android widget, or one
- * of the built-in live tiles. [color] overrides the common accent; [data] is the date of a countdown.
+ * of the built-in live tiles. [color] overrides the common accent; [data] is the date of a countdown;
+ * [group] the group on Start it was put in by hand.
  */
 data class Tile(
     val key: String,
@@ -14,6 +15,7 @@ data class Tile(
     val children: List<Tile> = emptyList(),
     val color: Int? = null,
     val data: String? = null,
+    val group: String? = null,
 ) {
     val isFolder get() = key.startsWith(FOLDER)
     val isShortcut get() = key.startsWith(SHORTCUT)
@@ -68,6 +70,7 @@ data class Tile(
                 if (it.isFolder) o.put("children", encode(it.children))
                 it.color?.let { c -> o.put("color", c) }
                 it.data?.let { d -> o.put("data", d) }
+                it.group?.let { g -> o.put("group", g) }
                 put(o)
             }
         }
@@ -80,6 +83,7 @@ data class Tile(
                 o.optJSONArray("children")?.let(::decode).orEmpty(),
                 if (o.has("color")) o.getInt("color") else null,
                 if (o.has("data")) o.getString("data") else null,
+                if (o.has("group")) o.getString("group") else null,
             )
         }
     }

@@ -41,7 +41,10 @@ class WaterView(context: Context, private val backdrop: Backdrop) : View(context
     var flood = true
     var icons: () -> List<LooseIcon> = { emptyList() }
 
-    /** Draws the page without its icons, for what is seen through the flood. */
+    /** Whether there is more than the background to see between the tiles. */
+    var headings: () -> Boolean = { false }
+
+    /** Draws the page, for what is seen through the water. */
     var page: (Canvas) -> Unit = {}
 
     private class Shower(val sim: WaterSim, val painter: WaterPainter, val flood: Flood? = null) {
@@ -103,8 +106,10 @@ class WaterView(context: Context, private val backdrop: Backdrop) : View(context
         if (flood) sim.linger = 3.2f
         val painter = WaterPainter(sim, redLow)
         backdrop.sharp?.let { b ->
-            val small = Bitmap.createScaledBitmap(b, painter.w, painter.h, true)
-            painter.behind = IntArray(painter.w * painter.h).also { small.getPixels(it, 0, painter.w, 0, 0, painter.w, painter.h) }
+            painter.behind = if (headings()) copyPage(painter, parent.width, parent.height) else {
+                val small = Bitmap.createScaledBitmap(b, painter.w, painter.h, true)
+                IntArray(painter.w * painter.h).also { small.getPixels(it, 0, painter.w, 0, 0, painter.w, painter.h) }
+            }
         }
         shower = Shower(sim, painter)
         last = 0
@@ -132,6 +137,15 @@ class WaterView(context: Context, private val backdrop: Backdrop) : View(context
         onRunning(false)
     }
 
+    private fun copyPage(p: WaterPainter, width: Int, height: Int): IntArray {
+        val small = Bitmap.createBitmap(p.w, p.h, Bitmap.Config.ARGB_8888)
+        val c = Canvas(small)
+        c.scale(p.w / width.toFloat(), p.h / height.toFloat())
+        // Pictures kept in graphics memory cannot be drawn here; the background alone will do.
+        if (runCatching { page(c) }.isFailure) backdrop.drawFull(c, width, height, 0f)
+        return IntArray(p.w * p.h).also { small.getPixels(it, 0, p.w, 0, 0, p.w, p.h) }
+    }
+
     private fun startFlood() {
         bent.forEach { it.warp = null }
         bent = emptyList()
@@ -139,14 +153,8 @@ class WaterView(context: Context, private val backdrop: Backdrop) : View(context
         val f = Flood(width / dp, height / dp, lost, dp, redLow)
         lost.forEach { it.view.iconAway = true }
         if (backdrop.sharp != null) {
-            // Seen from the page itself, so that tiles and text waver under the water.
-            val small = Bitmap.createBitmap(f.painter.w, f.painter.h, Bitmap.Config.ARGB_8888)
-            val c = Canvas(small)
-            c.scale(f.painter.w / width.toFloat(), f.painter.h / height.toFloat())
-            // Pictures kept in graphics memory cannot be drawn here; the background alone will do.
-            if (runCatching { page(c) }.isFailure) backdrop.drawFull(c, width, height, 0f)
-            f.painter.behind = IntArray(f.painter.w * f.painter.h)
-                .also { small.getPixels(it, 0, f.painter.w, 0, 0, f.painter.w, f.painter.h) }
+            // The page itself, so that tiles and text waver under the water.
+            f.painter.behind = copyPage(f.painter, width, height)
         }
         poses = f.poses()
         paint.alpha = 255

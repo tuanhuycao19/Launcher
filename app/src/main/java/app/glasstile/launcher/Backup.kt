@@ -32,6 +32,10 @@ class Backup private constructor(private val json: JSONObject, val tiles: List<T
         prefs.waterSpeed = s.optInt("waterSpeed", prefs.waterSpeed).coerceIn(30, 200)
         prefs.waterFlood = s.optBoolean("waterFlood", prefs.waterFlood)
         prefs.waterBend = s.optInt("waterBend", prefs.waterBend).coerceIn(0, 100)
+        prefs.autoGroup = s.optBoolean("autoGroup", prefs.autoGroup)
+        s.optJSONObject("groupWords")?.let { o ->
+            prefs.groupWords = o.keys().asSequence().associateWith { Groups.parse(o.getString(it)) }
+        }
         prefs.appGrid = s.optBoolean("appGrid", prefs.appGrid)
         prefs.lunar = s.optBoolean("lunar", prefs.lunar)
         prefs.frequent = s.optBoolean("frequent", prefs.frequent)
@@ -46,7 +50,9 @@ class Backup private constructor(private val json: JSONObject, val tiles: List<T
                 .put("accent", prefs.accent).put("opacity", prefs.opacity).put("blur", prefs.blur)
                 .put("corner", prefs.corner).put("columns", prefs.columns).put("whiteIcons", prefs.whiteIcons)
                 .put("swipeSearch", prefs.swipeSearch).put("background", prefs.background.name)
-                .put("startBar", prefs.startBar).put("waterButton", prefs.waterButton).put("waterSpeed", prefs.waterSpeed).put("waterBend", prefs.waterBend).put("waterFlood", prefs.waterFlood).put("appGrid", prefs.appGrid).put("lunar", prefs.lunar).put("frequent", prefs.frequent)
+                .put("startBar", prefs.startBar).put("waterButton", prefs.waterButton).put("waterSpeed", prefs.waterSpeed).put("waterBend", prefs.waterBend).put("waterFlood", prefs.waterFlood).put("autoGroup", prefs.autoGroup)
+                .put("groupWords", JSONObject(prefs.groupWords.mapValues { it.value.joinToString(", ") }))
+                .put("appGrid", prefs.appGrid).put("lunar", prefs.lunar).put("frequent", prefs.frequent)
                 .put("autoAccent", prefs.autoAccent).put("hidden", JSONObject(prefs.hidden))
                 .put("city", prefs.city?.toJson())
             // Android ties widgets to this installation, so they cannot be carried over.

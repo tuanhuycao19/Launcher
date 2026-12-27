@@ -94,6 +94,19 @@ class Prefs(context: Context) {
         get() = store.getInt("waterBend", 60)
         set(v) = store.edit().putInt("waterBend", v).apply()
 
+    /** Show the tiles on Start under group headings, see [Groups]. */
+    var autoGroup: Boolean
+        get() = store.getBoolean("autoGroup", true)
+        set(v) = store.edit().putBoolean("autoGroup", v).apply()
+
+    /** The user's own words for some groups, by group id. */
+    var groupWords: Map<String, List<String>>
+        get() = runCatching {
+            val o = JSONObject(store.getString("groupWords", "{}")!!)
+            o.keys().asSequence().associateWith { Groups.parse(o.getString(it)) }
+        }.getOrDefault(emptyMap())
+        set(v) = store.edit().putString("groupWords", JSONObject(v.mapValues { it.value.joinToString(", ") }).toString()).apply()
+
     /** Show the app list as a grid instead of one app per line. */
     var appGrid: Boolean
         get() = store.getBoolean("appGrid", false)

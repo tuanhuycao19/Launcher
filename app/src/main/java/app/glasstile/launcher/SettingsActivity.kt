@@ -12,10 +12,12 @@ import android.graphics.Typeface
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
+import android.text.InputType
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.GridLayout
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.SeekBar
@@ -102,6 +104,11 @@ class SettingsActivity : Activity() {
 
         toggle(R.string.start_bar_show, prefs.startBar) { prefs.startBar = it }
         toggle(R.string.lunar_show, prefs.lunar) { prefs.lunar = it }
+
+        header(R.string.group_heading)
+        toggle(R.string.group_auto_show, prefs.autoGroup) { prefs.autoGroup = it }
+        button(R.string.group_words) { showGroups() }
+        text(getString(R.string.group_note), 13f, 0xB3FFFFFF.toInt()).setPadding(0, px(6), 0, 0)
 
         header(R.string.water_heading)
         toggle(R.string.water_show, prefs.waterButton) { prefs.waterButton = it }
@@ -318,6 +325,35 @@ class SettingsActivity : Activity() {
         if (!on || LockService.isEnabled(this)) return
         toast(R.string.gesture_needs_service)
         startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+    }
+
+    private fun showGroups() {
+        val groups = Groups.ALL.filter { it.id != Groups.OTHER }
+        val own = prefs.groupWords
+        val names = groups.map { "${it.label} (${(own[it.id] ?: it.words).size})" + if (it.id in own) " ✎" else "" }
+        AlertDialog.Builder(this).setTitle(R.string.group_words)
+            .setItems(names.toTypedArray()) { _, i -> editGroup(groups[i]) }
+            .setNegativeButton(android.R.string.cancel, null).show()
+    }
+
+    private fun editGroup(g: Group) {
+        val input = EditText(this).apply {
+            setText((prefs.groupWords[g.id] ?: g.words).joinToString(", "))
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            maxLines = 12
+            setHint(R.string.group_hint)
+        }
+        AlertDialog.Builder(this).setTitle(g.label).setView(input)
+            .setPositiveButton(R.string.save) { _, _ ->
+                val words = Groups.parse(input.text.toString())
+                prefs.groupWords = if (words == g.words) prefs.groupWords - g.id else prefs.groupWords + (g.id to words)
+                showGroups()
+            }
+            .setNeutralButton(R.string.group_reset) { _, _ ->
+                prefs.groupWords = prefs.groupWords - g.id
+                showGroups()
+            }
+            .setNegativeButton(android.R.string.cancel, null).show()
     }
 
     private fun showHidden() {

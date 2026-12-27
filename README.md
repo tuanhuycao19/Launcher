@@ -4,7 +4,7 @@ Android launcher (9.0+) theo phong cách Windows Phone, với các ô vuông tro
 
 - **Start**: ô nhỏ / vừa / rộng, cuộn dọc. Nhấn giữ một ô để kéo, đổi cỡ, bỏ ghim.
 - **Nút Start** ở cạnh dưới: chạm để mở danh sách ứng dụng hoặc về Start, nhấn giữ để mở menu. Tắt được trong Cài đặt.
-- **Nước chảy**: nút giọt nước cạnh nút Start đổ nước qua các khe giữa các ô; nghiêng máy thì nước chảy lệch theo.
+- **Nước chảy**: nút giọt nước cạnh nút Start đổ nước qua các khe giữa các ô; nghiêng máy thì nước chảy lệch theo. Các ô mềm, lõm và rung khi nước chạm vào. Chỉnh tốc độ và độ méo trong Cài đặt.
 - **Danh sách ứng dụng**: vuốt sang trái; tìm không cần dấu; chạm chữ cái hoặc kéo dọc thanh chữ ở mép phải để cuộn nhanh; có thể đổi sang dạng lưới trong Cài đặt.
 - **Ô động**: số thông báo và nội dung mới nhất (chỉ có ở bản `live`, xem bên dưới; nội dung không rời máy).
 - **Thư mục**: thả một ô vào giữa ô khác để gộp; chạm để mở tại chỗ; chạm tên để đổi.

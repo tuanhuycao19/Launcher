@@ -9,6 +9,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ImageDecoder
 import android.graphics.LinearGradient
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RadialGradient
@@ -138,7 +139,8 @@ class Backdrop private constructor(private val context: Context) {
     }
 
     /** Draws a pane of glass of [w]x[h] at the canvas origin, which is at ([x], [y]) on screen. */
-    fun drawGlass(canvas: Canvas, w: Float, h: Float, x: Float, y: Float, radius: Float, accent: Int, opacity: Int) {
+    fun drawGlass(canvas: Canvas, w: Float, h: Float, x: Float, y: Float, radius: Float, accent: Int, opacity: Int, shape: Path? = null) {
+        if (shape != null) return drawGlass(canvas, x, y, accent, opacity, shape)
         val b = blurred
         if (b != null && width > 0) {
             // Draw in the blurred bitmap's own coordinates, so the shared shader needs no matrix.
@@ -160,6 +162,32 @@ class Backdrop private constructor(private val context: Context) {
         edgePaint.strokeWidth = stroke
         box.inset(stroke / 2, stroke / 2)
         canvas.drawRoundRect(box, radius, radius, edgePaint)
+    }
+
+    private val moved = Path()
+    private val toBitmap = Matrix()
+
+    /** The same for a pane that is bent out of shape; [shape] is relative to the canvas origin. */
+    private fun drawGlass(canvas: Canvas, x: Float, y: Float, accent: Int, opacity: Int, shape: Path) {
+        val b = blurred
+        if (b != null && width > 0) {
+            val sx = width / b.width.toFloat()
+            val sy = height / b.height.toFloat()
+            toBitmap.setTranslate(x, y)
+            toBitmap.postScale(1 / sx, 1 / sy)
+            shape.transform(toBitmap, moved)
+            canvas.save()
+            canvas.translate(-x, -y)
+            canvas.scale(sx, sy)
+            canvas.drawPath(moved, glassPaint)
+            canvas.restore()
+        }
+        tintPaint.color = 0x26000000
+        canvas.drawPath(shape, tintPaint)
+        tintPaint.color = (accent and 0xFFFFFF) or ((opacity * 255 / 100) shl 24)
+        canvas.drawPath(shape, tintPaint)
+        edgePaint.strokeWidth = max(1f, context.resources.displayMetrics.density * 0.75f)
+        canvas.drawPath(shape, edgePaint)
     }
 
     companion object {

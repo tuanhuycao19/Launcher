@@ -110,7 +110,7 @@ class TileGrid(context: Context, private val style: TileStyle) : ViewGroup(conte
     }
 
     /** Edges of the tiles between [top] and [bottom] of this grid, moved down by [dy]. */
-    fun edges(top: Int, bottom: Int, dy: Float): FloatArray {
+    fun edges(top: Int, bottom: Int, dy: Float): Pair<FloatArray, List<TileView>> {
         val seen = all.filter { it.bottom + it.translationY >= top && it.top + it.translationY <= bottom }
         val out = FloatArray(seen.size * 4)
         seen.forEachIndexed { i, v ->
@@ -119,7 +119,7 @@ class TileGrid(context: Context, private val style: TileStyle) : ViewGroup(conte
             out[i * 4 + 2] = v.right + v.translationX
             out[i * 4 + 3] = v.bottom + v.translationY + dy
         }
-        return out
+        return out to seen
     }
 
     fun refresh() = all.forEach { it.refresh() }

@@ -246,6 +246,8 @@ class HomeActivity : Activity(), Apps.Listener {
 
     private fun toggleWater() {
         if (!water.running) {
+            water.speed = prefs.waterSpeed / 100f
+            water.softness = prefs.waterBend / 100f
             grid.exitEdit()
             pager.show(0)
         }

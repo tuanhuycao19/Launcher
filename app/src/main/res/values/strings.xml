@@ -141,4 +141,7 @@
     <string name="gesture_needs_service">Hãy bật “Glass Tiles – khóa màn hình và cử chỉ”</string>
     <string name="water">Hiệu ứng nước chảy</string>
     <string name="water_show">Hiện nút nước chảy cạnh nút Start</string>
+    <string name="water_heading">nước chảy</string>
+    <string name="water_speed">Tốc độ nước: %1$d%%</string>
+    <string name="water_bend">Độ méo của ô khi nước chảy vào: %1$d%%</string>
 </resources>

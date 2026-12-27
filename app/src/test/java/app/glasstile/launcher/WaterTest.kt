@@ -30,7 +30,8 @@ class WaterTest {
     @Test
     fun runsThroughTheGapsAndDrainsAway() {
         val sim = WaterSim(411f, 891f, seed = 4)
-        sim.tiles = layout()
+        layout().let { sim.setTiles(it, List(it.size / 4) { i -> i }) }
+        var deepest = 0f
         val painter = WaterPainter(sim, WaterView.redLow)
         val back = Backdrop.paintDefault(painter.w, painter.h)
         painter.behind = IntArray(painter.w * painter.h).also { back.getPixels(it, 0, painter.w, 0, 0, painter.w, painter.h) }
@@ -49,21 +50,19 @@ class WaterTest {
             frames++
             for (i in 0 until sim.count) {
                 assertTrue(sim.x[i].isFinite() && sim.y[i].isFinite())
-                for (t in sim.tiles.indices step 4) {
-                    val inside = sim.x[i] > sim.tiles[t] + 1 && sim.x[i] < sim.tiles[t + 2] - 1 &&
-                        sim.y[i] > sim.tiles[t + 1] + 1 && sim.y[i] < sim.tiles[t + 3] - 1
-                    assertTrue("in a tile at frame $f", !inside)
-                }
+                for (t in sim.soft.indices) assertTrue("in a tile at frame $f", !sim.covers(t, sim.x[i], sim.y[i], 1.5f))
                 if (sim.y[i] > 880) passed = true
                 // Around the middle column, just above each row of tiles.
                 if (sim.x[i] in 150f..260f) listOf(202, 398, 595, 791, 880).forEachIndexed { n, yy -> if (sim.y[i] in yy - 6f..yy + 8f) wet += n }
             }
             if (f in listOf(60, 120, 240, 400, 540)) save(back, painter, sim, "water_$f")
-            if (f % 60 == 0) println("water t=${f / 60} n=${sim.count} wet=$wet")
+            for (s in sim.soft) deepest = maxOf(deepest, s.top.dent.max(), s.left.dent.max())
+            if (f % 60 == 0) println("dent=$deepest water t=${f / 60} n=${sim.count} wet=$wet")
             if (sim.finished) break
         }
         println("water ${ms / frames} us per frame, ${simUs / frames} of it simulation, $frames frames")
         assertTrue(passed)
+        assertTrue("dent $deepest", deepest in 2f..SoftTile.MAX_DENT)
         assertTrue(sim.finished)
         assertTrue("left: ${sim.count}", sim.count < 60)
         // Every gap got wet, not just the edges of the screen.
@@ -78,7 +77,14 @@ class WaterTest {
         val smooth = android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG)
         c.drawBitmap(back, null, all, smooth)
         val tile = android.graphics.Paint().apply { color = 0xFF2A5590.toInt() }
-        for (t in sim.tiles.indices step 4) c.drawRect(sim.tiles[t] * k, sim.tiles[t + 1] * k, sim.tiles[t + 2] * k, sim.tiles[t + 3] * k, tile)
+        val path = android.graphics.Path()
+        for (t in sim.soft.indices) {
+            val l = sim.tiles[t * 4]
+            val top = sim.tiles[t * 4 + 1]
+            TileWarp(sim.soft[t], k).outline(path, (sim.tiles[t * 4 + 2] - l) * k, (sim.tiles[t * 4 + 3] - top) * k, 0f)
+            path.offset(l * k, top * k)
+            c.drawPath(path, tile)
+        }
         val water = Bitmap.createBitmap(p.w, p.h, Bitmap.Config.ARGB_8888)
         water.copyPixelsFromBuffer(java.nio.IntBuffer.wrap(p.pixels))
         c.drawBitmap(water, null, all, smooth)

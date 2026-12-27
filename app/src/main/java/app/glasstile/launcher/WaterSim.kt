@@ -16,6 +16,26 @@ import kotlin.math.sqrt
 class WaterSim(val width: Float, val height: Float, seed: Long = System.nanoTime()) {
     /** Tiles as left, top, right, bottom. */
     var tiles = FloatArray(0)
+        private set
+
+    /** The soft edges, one for each of [tiles]. */
+    var soft: List<SoftTile> = emptyList()
+        private set
+    private val softById = HashMap<Any, SoftTile>()
+
+    /** How far tiles give way, 0..1. */
+    var softness = 1f
+    private var deepest = 0f
+
+    /** [ids] tell which tile is which when the page scrolls and the list changes. */
+    fun setTiles(edges: FloatArray, ids: List<Any>) {
+        tiles = edges
+        soft = ids.mapIndexed { i, id ->
+            val w = edges[i * 4 + 2] - edges[i * 4]
+            val h = edges[i * 4 + 3] - edges[i * 4 + 1]
+            softById[id]?.takeIf { it.fits(w, h) } ?: SoftTile(w, h).also { softById[id] = it }
+        }
+    }
     var corner = 0f
 
     /** Sideways pull from tilting the phone, -1..1. */
@@ -48,13 +68,13 @@ class WaterSim(val width: Float, val height: Float, seed: Long = System.nanoTime
     private var stopped = 0f
 
     /** True once the water is gone. A few drops always linger, so there is a time limit. */
-    val finished get() = !pouring && (count == 0 || stopped > LINGER)
+    val finished get() = !pouring && ((count == 0 && deepest < 0.15f) || stopped > LINGER)
 
     /** Falls to 0 over the last second. */
     val opacity get() = ((LINGER - stopped) / 1f).coerceIn(0f, 1f)
 
     fun advance(seconds: Float) {
-        debt = min(debt + seconds, 4 * DT) // A slow phone gets slow motion, not an explosion.
+        debt = min(debt + seconds, 6 * DT) // A slow phone gets slow motion, not an explosion.
         while (debt >= DT) {
             debt -= DT
             step()
@@ -92,6 +112,10 @@ class WaterSim(val width: Float, val height: Float, seed: Long = System.nanoTime
             touchTiles(i)
             if (y[i] > height + 12) remove(i) else i++
         }
+        deepest = 0f
+        // Tiles firm up once the tap is closed, and push the last water out.
+        val give = softness * (1 - stopped / 2.5f).coerceIn(0f, 1f)
+        for (s in soft) deepest = max(deepest, s.move(DT, give))
     }
 
     /** A few uneven streams that wander and swell. */
@@ -225,7 +249,14 @@ class WaterSim(val width: Float, val height: Float, seed: Long = System.nanoTime
     private var nx = 0f
     private var ny = 0f
 
-    /** Distance to a rounded tile, negative inside; sets the outward normal. */
+    /** Which edge the last [distance] was measured to, and how far along it. */
+    private var edge: SoftTile.Edge? = null
+    private var along = 0f
+
+    /** Whether a point lies more than [depth] inside tile number [n], dents included. */
+    fun covers(n: Int, ax: Float, ay: Float, depth: Float) = distance(n * 4, ax, ay) < -depth
+
+    /** Distance to a rounded, dented tile, negative inside; sets the outward normal. */
     private fun distance(t: Int, ax: Float, ay: Float): Float {
         val cx = (tiles[t] + tiles[t + 2]) / 2
         val cy = (tiles[t + 1] + tiles[t + 3]) / 2
@@ -234,6 +265,8 @@ class WaterSim(val width: Float, val height: Float, seed: Long = System.nanoTime
         val dy = abs(ay - cy) - (tiles[t + 3] - tiles[t + 1]) / 2 + r
         val sx = if (ax < cx) -1f else 1f
         val sy = if (ay < cy) -1f else 1f
+        val s = soft[t / 4]
+        edge = null
         if (dx > 0 && dy > 0) {
             val d = sqrt(dx * dx + dy * dy)
             nx = sx * dx / d
@@ -241,13 +274,23 @@ class WaterSim(val width: Float, val height: Float, seed: Long = System.nanoTime
             return d - r
         }
         if (dx > dy) {
-            nx = sx
-            ny = 0f
-            return dx - r
+            val e = if (sx < 0) s.left else s.right
+            edge = e
+            along = ay - tiles[t + 1]
+            val slope = e.slope(along)
+            val k = 1 / sqrt(1 + slope * slope)
+            nx = sx * k
+            ny = slope * k
+            return dx - r + e.at(along)
         }
-        nx = 0f
-        ny = sy
-        return dy - r
+        val e = if (sy < 0) s.top else s.bottom
+        edge = e
+        along = ax - tiles[t]
+        val slope = e.slope(along)
+        val k = 1 / sqrt(1 + slope * slope)
+        nx = slope * k
+        ny = sy * k
+        return dy - r + e.at(along)
     }
 
     private fun collide(i: Int) {
@@ -284,6 +327,8 @@ class WaterSim(val width: Float, val height: Float, seed: Long = System.nanoTime
                 val d = distance(t, x[i], y[i])
                 if (d < REACH) {
                     val touching = d < SKIN + 0.4f
+                    // Fast water hits harder.
+                    if (touching) edge?.press(along, 0.6f + (abs(vx[i]) + abs(vy[i])) / 500)
                     // Wet glass holds on to water.
                     if (!touching) {
                         val pull = CLING * (1 - (d - SKIN) / (REACH - SKIN)) * DT
@@ -299,8 +344,8 @@ class WaterSim(val width: Float, val height: Float, seed: Long = System.nanoTime
                 }
             }
             if (y[i] > tiles[t + 1] && y[i] < tiles[t + 3]) {
-                if (x[i] >= tiles[t + 2] && x[i] - tiles[t + 2] < BESIDE) side = -1
-                else if (x[i] <= tiles[t] && tiles[t] - x[i] < BESIDE && (side == 0 || rnd.nextBoolean())) side = 1
+                if (x[i] >= tiles[t + 2] - soft[t / 4].limit && x[i] - tiles[t + 2] < BESIDE) side = -1
+                else if (x[i] <= tiles[t] + soft[t / 4].limit && tiles[t] - x[i] < BESIDE && (side == 0 || rnd.nextBoolean())) side = 1
             }
             t += 4
         }
@@ -359,31 +404,35 @@ class WaterPainter(private val sim: WaterSim, private val redLow: Boolean) {
     private var wetCount = 0
     private val field = FloatArray(w * h)
     private val foam = FloatArray(w * h)
-    private val dry = ByteArray(w * h)
+    /** 0 outside the tiles, 1 well inside, n + 2 near an edge of tile n, where dents decide. */
+    private val dry = ShortArray(w * h)
     private var maskFor = FloatArray(0)
 
-    /** Water may lap over a tile's edge by a hair, but not lie on its face. */
     private fun mask() {
         if (maskFor.contentEquals(sim.tiles)) return
         maskFor = sim.tiles.copyOf()
         dry.fill(0)
-        val inset = 0.9f
-        val r = max(0f, sim.corner - inset)
         var t = 0
         while (t < maskFor.size) {
-            val l = maskFor[t] + inset
-            val tp = maskFor[t + 1] + inset
-            val rt = maskFor[t + 2] - inset
-            val b = maskFor[t + 3] - inset
-            for (row in max(0, (tp * SCALE).toInt() + 1)..min(h - 1, (b * SCALE).toInt())) {
-                val yy = row / SCALE
-                val e = max(0f, max(tp + r - yy, yy - (b - r)))
-                val cut = r - sqrt(max(0f, r * r - e * e))
-                val from = max(0, ((l + cut) * SCALE).toInt() + 1)
-                val to = min(w - 1, ((rt - cut) * SCALE).toInt())
-                if (to > from) dry.fill(1, row * w + from, row * w + to + 1)
-            }
+            fillTile(t, 0.5f, (t / 4 + 2).toShort())
+            fillTile(t, sim.soft[t / 4].limit + 1.5f, 1)
             t += 4
+        }
+    }
+
+    private fun fillTile(t: Int, inset: Float, value: Short) {
+        val r = max(0f, sim.corner - inset)
+        val l = maskFor[t] + inset
+        val tp = maskFor[t + 1] + inset
+        val rt = maskFor[t + 2] - inset
+        val b = maskFor[t + 3] - inset
+        for (row in max(0, (tp * SCALE).toInt() + 1)..min(h - 1, (b * SCALE).toInt())) {
+            val yy = row / SCALE
+            val e = max(0f, max(tp + r - yy, yy - (b - r)))
+            val cut = r - sqrt(max(0f, r * r - e * e))
+            val from = max(0, ((l + cut) * SCALE).toInt() + 1)
+            val to = min(w - 1, ((rt - cut) * SCALE).toInt())
+            if (to > from) dry.fill(value, row * w + from, row * w + to + 1)
         }
     }
 
@@ -434,9 +483,12 @@ class WaterPainter(private val sim: WaterSim, private val redLow: Boolean) {
         for (k in 0 until wetCount) {
             val p = wet[k]
             val f = field[p]
-            if (f <= EDGE || dry[p].toInt() != 0) continue
+            val m = dry[p].toInt()
+            if (f <= EDGE || m == 1) continue
             val xx = p % w
             val yy = p / w
+            // Water may lap over a tile's edge by a hair, but not lie on its face.
+            if (m > 1 && sim.covers(m - 2, xx / SCALE, yy / SCALE, 0.9f)) continue
             if (xx > 0 && yy > 0 && xx < w - 1 && yy < h - 1) pixels[p] = shade(p, xx, yy, f)
         }
     }

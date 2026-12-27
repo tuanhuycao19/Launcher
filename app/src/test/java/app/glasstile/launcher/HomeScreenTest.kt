@@ -800,7 +800,10 @@ class HomeScreenTest {
         frames(1)
         assertTrue(water.running)
         frames(200)
+        shot(a, "water_home") // Loads the icons.
+        frames(30)
         shot(a, "water_home")
+        assertTrue(find<TileGrid>(a).views.any { it.warp != null })
         val launched = ArrayList<String>()
         find<TileGrid>(a).onLaunch = { launched += it.tile.label }
         center(find<TileGrid>(a).views[1]).let { tap(a, it.first, it.second) }
@@ -808,6 +811,7 @@ class HomeScreenTest {
         find<Pager>(a).show(1)
         settle()
         assertFalse(water.running)
+        assertTrue(find<TileGrid>(a).views.all { it.warp == null })
         assertEquals(View.GONE, water.visibility)
         assertEquals(View.GONE, drop.visibility)
     }

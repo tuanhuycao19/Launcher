@@ -17,6 +17,7 @@ import android.view.View
 import java.nio.IntBuffer
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
+import kotlin.math.max
 
 /**
  * Lies over the Start page and shows a [WaterSim]. Each frame is worked out on a background thread
@@ -25,7 +26,12 @@ import java.util.concurrent.Future
 @SuppressLint("ViewConstructor")
 class WaterView(context: Context, private val backdrop: Backdrop) : View(context) {
     /** Visible tiles on this view, in pixels: left, top, right, bottom of each. */
-    var tiles: () -> FloatArray = { FloatArray(0) }
+    var tiles: () -> Pair<FloatArray, List<TileView>> = { FloatArray(0) to emptyList() }
+
+    /** 1 is normal speed. */
+    var speed = 1f
+    var softness = 1f
+    private var bent: List<TileView> = emptyList()
     var corner: () -> Float = { 0f }
     var onRunning: (Boolean) -> Unit = {}
 
@@ -98,6 +104,8 @@ class WaterView(context: Context, private val backdrop: Backdrop) : View(context
         shower = null // A frame still being worked out ends on its own.
         job = null
         visibility = GONE
+        bent.forEach { it.warp = null }
+        bent = emptyList()
         onRunning(false)
     }
 
@@ -109,19 +117,27 @@ class WaterView(context: Context, private val backdrop: Backdrop) : View(context
             if (job != null) {
                 s.front = 1 - s.front
                 invalidate()
+                // The worker is idle here, so its state can be read.
+                val scale = dp * s.sim.opacity
+                if (s.sim.softness > 0) bent.forEachIndexed { i, v -> v.warp = s.sim.soft.getOrNull(i)?.let { TileWarp(it, scale) } }
             }
             if (s.sim.finished) return stop()
             val seconds = if (last == 0L) 1 / 60f else (now - last) / 1e9f
             last = now
-            poured += seconds
+            poured += seconds * max(speed, 0.6f) // Slow water takes longer, within reason.
             if (poured > POUR_SECONDS) s.sim.pouring = false
             paint.alpha = (s.sim.opacity * 255).toInt()
-            s.sim.tiles = tiles().also { for (i in it.indices) it[i] /= dp }
+            val (edges, seen) = tiles()
+            for (i in edges.indices) edges[i] /= dp
+            (bent - seen.toSet()).forEach { it.warp = null }
+            bent = seen
+            s.sim.softness = softness
+            s.sim.setTiles(edges, seen)
             s.sim.corner = corner() / dp
             s.sim.tilt = tilt
             val back = s.bitmaps[1 - s.front]
             job = worker.submit {
-                s.sim.advance(seconds)
+                s.sim.advance(seconds * speed)
                 s.painter.paint()
                 s.buffer.rewind()
                 back.copyPixelsFromBuffer(s.buffer)

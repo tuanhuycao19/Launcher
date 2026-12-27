@@ -79,6 +79,16 @@ class Prefs(context: Context) {
         get() = store.getBoolean("waterButton", true)
         set(v) = store.edit().putBoolean("waterButton", v).apply()
 
+    /** Percent of the normal speed. */
+    var waterSpeed: Int
+        get() = store.getInt("waterSpeed", 100)
+        set(v) = store.edit().putInt("waterSpeed", v).apply()
+
+    /** How much water bends the tiles, 0..100. */
+    var waterBend: Int
+        get() = store.getInt("waterBend", 60)
+        set(v) = store.edit().putInt("waterBend", v).apply()
+
     /** Show the app list as a grid instead of one app per line. */
     var appGrid: Boolean
         get() = store.getBoolean("appGrid", false)

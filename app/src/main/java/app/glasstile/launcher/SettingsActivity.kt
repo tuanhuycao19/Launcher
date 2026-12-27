@@ -101,8 +101,12 @@ class SettingsActivity : Activity() {
         toggle(R.string.white_icons, prefs.whiteIcons) { prefs.whiteIcons = it }
 
         toggle(R.string.start_bar_show, prefs.startBar) { prefs.startBar = it }
-        toggle(R.string.water_show, prefs.waterButton) { prefs.waterButton = it }
         toggle(R.string.lunar_show, prefs.lunar) { prefs.lunar = it }
+
+        header(R.string.water_heading)
+        toggle(R.string.water_show, prefs.waterButton) { prefs.waterButton = it }
+        slider(R.string.water_speed, prefs.waterSpeed, 200, min = 30) { prefs.waterSpeed = it }
+        slider(R.string.water_bend, prefs.waterBend, 100) { prefs.waterBend = it }
 
         header(R.string.accent)
         accents()
@@ -237,11 +241,12 @@ class SettingsActivity : Activity() {
 
     private fun header(res: Int) = text(getString(res), 24f).setPadding(0, px(22), 0, px(6))
 
-    private fun slider(res: Int, value: Int, max: Int, onChange: (Int) -> Unit) {
+    private fun slider(res: Int, value: Int, max: Int, min: Int = 0, onChange: (Int) -> Unit) {
         val label = text(getString(res, value), 16f)
         label.setPadding(0, px(8), 0, 0)
         column.addView(
             SeekBar(this).apply {
+                this.min = min
                 this.max = max
                 progress = value
                 contentDescription = label.text

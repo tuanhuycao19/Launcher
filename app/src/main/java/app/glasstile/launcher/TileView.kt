@@ -2,11 +2,14 @@ package app.glasstile.launcher
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Typeface
+import android.os.SystemClock
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
@@ -208,8 +211,48 @@ class TileView(context: Context, private val style: TileStyle, tile: Tile) : Fra
             y -= p.scrollY
             v = p
         }
-        style.backdrop.drawGlass(canvas, w, h, x, y, style.corner, tile.color ?: style.accent, style.opacity)
-        if (widget != null) return
+        val bend = warp
+        if (bend != null) bend.outline(outline, w, h, style.corner)
+        style.backdrop.drawGlass(
+            canvas, w, h, x, y, style.corner, tile.color ?: style.accent, style.opacity, outline.takeIf { bend != null },
+        )
+        if (widget != null) return // Its own view draws the rest, unbent.
+        if (bend == null || !drawBent(canvas, bend, w, h)) drawFace(canvas, w, h)
+    }
+
+    /** Set while water pushes the tile out of shape. */
+    var warp: TileWarp? = null
+        set(v) {
+            if (field == null && v == null) return
+            field = v
+            if (v == null) face = null
+            invalidate()
+        }
+    private val outline = Path()
+    private var face: Bitmap? = null
+    private var faceAt = 0L
+    private val mesh by lazy { FloatArray(TileWarp.POINTS) }
+
+    /** Draws the icon and text through a bent mesh. Returns false if they cannot be copied. */
+    private fun drawBent(canvas: Canvas, bend: TileWarp, w: Float, h: Float): Boolean {
+        val now = SystemClock.uptimeMillis()
+        val old = face?.takeIf { it.width == width && it.height == height }
+        // The face seldom changes, so a copy a few times a second will do, unless it is turning.
+        if (old == null || now - faceAt > 300 || (peek > 0f && peek < 1f)) {
+            val b = old ?: Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            b.eraseColor(0)
+            // Fails for pictures that live in graphics memory, such as some album covers.
+            if (runCatching { drawFace(Canvas(b), w, h) }.isFailure) return false
+            face = b
+            faceAt = now
+        }
+        bend.mesh(mesh, w, h)
+        canvas.drawBitmapMesh(face!!, TileWarp.MESH, TileWarp.MESH, mesh, 0, null, 0, iconPaint)
+        return true
+    }
+
+    /** Everything on top of the glass. */
+    private fun drawFace(canvas: Canvas, w: Float, h: Float) {
         if (tile.isBuiltIn && tile.key != Tile.CLOCK) {
             if (style.live.draw(canvas, tile, w, h, style.corner, tile.color ?: style.accent)) postInvalidateOnAnimation()
             return

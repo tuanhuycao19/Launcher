@@ -780,4 +780,35 @@ class HomeScreenTest {
         g.stop()
         assertTrue(g.shown.isEmpty())
     }
+
+    @Test
+    fun waterButtonPoursAndCleansUp() {
+        val a = home().get()
+        val water = find<WaterView>(a)
+        val drop = all(find<StartBar>(a)).filterIsInstance<android.widget.ImageView>().first()
+        // Frames only as fast as this test asks for them.
+        org.robolectric.shadows.ShadowChoreographer.setPaused(true)
+        org.robolectric.shadows.ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
+        fun frames(n: Int) = repeat(n) {
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16))
+            Thread.sleep(8)
+        }
+        center(drop).let {
+            touch(a, MotionEvent.ACTION_DOWN, it.first, it.second)
+            touch(a, MotionEvent.ACTION_UP, it.first, it.second)
+        }
+        frames(1)
+        assertTrue(water.running)
+        frames(200)
+        shot(a, "water_home")
+        val launched = ArrayList<String>()
+        find<TileGrid>(a).onLaunch = { launched += it.tile.label }
+        center(find<TileGrid>(a).views[1]).let { tap(a, it.first, it.second) }
+        assertEquals(1, launched.size) // Water does not get in the way of the tiles.
+        find<Pager>(a).show(1)
+        settle()
+        assertFalse(water.running)
+        assertEquals(View.GONE, water.visibility)
+        assertEquals(View.GONE, drop.visibility)
+    }
 }

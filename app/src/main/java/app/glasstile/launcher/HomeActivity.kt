@@ -41,6 +41,7 @@ class HomeActivity : Activity(), Apps.Listener {
     private lateinit var pager: Pager
     private lateinit var undoBar: UndoBar
     private lateinit var startBar: StartBar
+    private lateinit var water: WaterView
     private lateinit var footer: View
     private var insetTop = 0
     private var insetBottom = 0
@@ -127,7 +128,10 @@ class HomeActivity : Activity(), Apps.Listener {
             onLaunch = ::launchTile
             onEdited = ::saveEdit
             onMenu = { v -> showMenu(v.app, v, v) }
-            onEditModeChanged = { pager.locked = it }
+            onEditModeChanged = {
+                pager.locked = it
+                water.stop()
+            }
             onEmptyLongPress = ::showStartMenu
         }
         footer = TextView(this).apply {
@@ -174,6 +178,9 @@ class HomeActivity : Activity(), Apps.Listener {
         pager = Pager(this, start, listPage).apply {
             onScroll = {
                 progress = it
+                water.translationX = -it * water.width
+                if (it == 1f) water.stop()
+                startBar.waterVisible = prefs.waterButton && it < 0.5f
                 backdropView.invalidate()
                 grid.invalidateTiles()
             }
@@ -187,10 +194,20 @@ class HomeActivity : Activity(), Apps.Listener {
             elevation = 10 * dp // Stays above the undo message, which shares its place.
             onStart = ::pressStart
             onMenu = ::showStartMenu
+            onWater = ::toggleWater
+        }
+        water = WaterView(this, backdrop).apply {
+            tiles = {
+                val dy = (start.paddingTop - start.scrollY).toFloat()
+                grid.edges((-dy).toInt(), (start.height - dy).toInt(), dy)
+            }
+            corner = { style.corner }
+            onRunning = startBar::setWaterRunning
         }
         val root = FrameLayout(this).apply {
             addView(backdropView)
             addView(pager)
+            addView(water)
             addView(startBar, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, 0, Gravity.BOTTOM))
             addView(
                 undoBar,
@@ -213,6 +230,7 @@ class HomeActivity : Activity(), Apps.Listener {
     private fun applyInsets() {
         // The bar would only be in the way on top of the keyboard.
         val bar = if (prefs.startBar && !keyboard) (StartBar.HEIGHT * dp).toInt() else 0
+        startBar.waterVisible = prefs.waterButton && progress < 0.5f
         startBar.visibility = if (bar > 0) View.VISIBLE else View.GONE
         startBar.layoutParams = startBar.layoutParams.apply { height = bar + insetBottom }
         // With the bar there is always a way to the list, so the arrow can go.
@@ -224,6 +242,14 @@ class HomeActivity : Activity(), Apps.Listener {
         undoBar.layoutParams = (undoBar.layoutParams as FrameLayout.LayoutParams)
             .apply { if (bar > 0) setMargins(0, 0, 0, insetBottom) else setMargins(space, 0, space, bottom + space) }
         undoBar.insideStartBar = bar > 0
+    }
+
+    private fun toggleWater() {
+        if (!water.running) {
+            grid.exitEdit()
+            pager.show(0)
+        }
+        water.toggle()
     }
 
     /** The Start button leads home from anywhere; on an untouched Start it opens the app list. */
@@ -288,6 +314,7 @@ class HomeActivity : Activity(), Apps.Listener {
         grid.removeCallbacks(flipper)
         grid.exitEdit()
         grid.closeFolder(animate = false)
+        water.stop()
         pager.show(0, smooth = false)
         undoBar.close()
     }
@@ -309,6 +336,7 @@ class HomeActivity : Activity(), Apps.Listener {
         addTile = null
         apps.stop()
         live.destroy()
+        water.destroy()
     }
 
     /** The Home button while we are already on screen. */
@@ -487,6 +515,7 @@ class HomeActivity : Activity(), Apps.Listener {
         val menu = PopupMenu(this, anchor, Gravity.CENTER)
         menu.menu.add(R.string.settings_title).setOnMenuItemClickListener { openSettings(); true }
         menu.menu.add(R.string.all_apps).setOnMenuItemClickListener { pager.show(1); true }
+        menu.menu.add(R.string.water).setOnMenuItemClickListener { toggleWater(); true }
         menu.menu.add(R.string.add_tile).setOnMenuItemClickListener { special.showAddDialog(); true }
         menu.setOnDismissListener { root.removeView(anchor) }
         anchor.post { if (anchor.isAttachedToWindow) menu.show() }

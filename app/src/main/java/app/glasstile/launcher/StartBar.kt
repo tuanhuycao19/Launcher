@@ -2,6 +2,7 @@ package app.glasstile.launcher
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.res.ColorStateList
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -9,6 +10,7 @@ import android.graphics.Path
 import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
+import android.widget.ImageView
 
 /**
  * The Start button at the bottom edge, as on a Windows Phone. The strip it sits in is clear: tiles
@@ -28,9 +30,32 @@ class StartBar(context: Context, private val style: TileStyle) : FrameLayout(con
         }
     }
 
+    /** Pours water over the tiles. */
+    var onWater: () -> Unit = {}
+    private val water = ImageView(context).apply {
+        setImageResource(R.drawable.ic_water)
+        contentDescription = context.getString(R.string.water)
+        scaleType = ImageView.ScaleType.CENTER
+        setOnClickListener { onWater() }
+    }
+    var waterVisible = true
+        set(v) {
+            field = v
+            water.visibility = if (v) VISIBLE else GONE
+        }
+
+    fun setWaterRunning(on: Boolean) {
+        water.imageTintList = ColorStateList.valueOf(if (on) 0xFF7FD4FF.toInt() else Color.WHITE)
+    }
+
     init {
         val dp = resources.displayMetrics.density
         addView(button, LayoutParams((BUTTON_WIDTH * dp).toInt(), (HEIGHT * dp).toInt(), Gravity.TOP or Gravity.CENTER_HORIZONTAL))
+        addView(
+            water,
+            LayoutParams((52 * dp).toInt(), (HEIGHT * dp).toInt(), Gravity.TOP or Gravity.CENTER_HORIZONTAL)
+                .apply { leftMargin = ((BUTTON_WIDTH + 52) / 2 * dp).toInt() }, // Centred beside the Start button.
+        )
     }
 
     private inner class StartButton(context: Context) : View(context) {

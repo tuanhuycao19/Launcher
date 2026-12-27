@@ -74,6 +74,11 @@ class Prefs(context: Context) {
         get() = store.getBoolean("startBar", true)
         set(v) = store.edit().putBoolean("startBar", v).apply()
 
+    /** Show the drop beside the Start button. */
+    var waterButton: Boolean
+        get() = store.getBoolean("waterButton", true)
+        set(v) = store.edit().putBoolean("waterButton", v).apply()
+
     /** Show the app list as a grid instead of one app per line. */
     var appGrid: Boolean
         get() = store.getBoolean("appGrid", false)

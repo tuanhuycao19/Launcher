@@ -109,6 +109,19 @@ class TileGrid(context: Context, private val style: TileStyle) : ViewGroup(conte
         if (v === openFolder) v.tile.copy(children = kids.map { it.tile }) else v.tile
     }
 
+    /** Edges of the tiles between [top] and [bottom] of this grid, moved down by [dy]. */
+    fun edges(top: Int, bottom: Int, dy: Float): FloatArray {
+        val seen = all.filter { it.bottom + it.translationY >= top && it.top + it.translationY <= bottom }
+        val out = FloatArray(seen.size * 4)
+        seen.forEachIndexed { i, v ->
+            out[i * 4] = v.left + v.translationX
+            out[i * 4 + 1] = v.top + v.translationY + dy
+            out[i * 4 + 2] = v.right + v.translationX
+            out[i * 4 + 3] = v.bottom + v.translationY + dy
+        }
+        return out
+    }
+
     fun refresh() = all.forEach { it.refresh() }
 
     /** Replaces what a tile shows, wherever it is. */

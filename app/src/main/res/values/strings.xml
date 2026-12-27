@@ -139,4 +139,6 @@
     <string name="gesture_back">Vuốt từ cạnh trái hoặc phải để quay lại</string>
     <string name="gesture_note">Dành cho máy tắt cử chỉ của hệ thống khi dùng launcher khác, như Xiaomi HyperOS. Vuốt lên rồi giữ để xem ứng dụng gần đây. Cần quyền Trợ năng.</string>
     <string name="gesture_needs_service">Hãy bật “Glass Tiles – khóa màn hình và cử chỉ”</string>
+    <string name="water">Hiệu ứng nước chảy</string>
+    <string name="water_show">Hiện nút nước chảy cạnh nút Start</string>
 </resources>

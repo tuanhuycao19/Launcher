@@ -101,6 +101,7 @@ class SettingsActivity : Activity() {
         toggle(R.string.white_icons, prefs.whiteIcons) { prefs.whiteIcons = it }
 
         toggle(R.string.start_bar_show, prefs.startBar) { prefs.startBar = it }
+        toggle(R.string.water_show, prefs.waterButton) { prefs.waterButton = it }
         toggle(R.string.lunar_show, prefs.lunar) { prefs.lunar = it }
 
         header(R.string.accent)

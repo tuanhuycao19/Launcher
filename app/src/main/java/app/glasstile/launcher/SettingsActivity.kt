@@ -328,9 +328,9 @@ class SettingsActivity : Activity() {
     }
 
     private fun showGroups() {
-        val groups = Groups.ALL.filter { it.id != Groups.OTHER }
-        val own = prefs.groupWords
-        val names = groups.map { "${it.label} (${(own[it.id] ?: it.words).size})" + if (it.id in own) " ✎" else "" }
+        val groups = Groups(prefs.groupWords, prefs.groupSetup).all.filter { it.id != Groups.OTHER }
+        val changed = prefs.groupWords
+        val names = groups.map { "${it.label} (${it.words.size})" + if (it.id in changed) " ✎" else "" }
         AlertDialog.Builder(this).setTitle(R.string.group_words)
             .setItems(names.toTypedArray()) { _, i -> editGroup(groups[i]) }
             .setNegativeButton(android.R.string.cancel, null).show()
@@ -338,7 +338,7 @@ class SettingsActivity : Activity() {
 
     private fun editGroup(g: Group) {
         val input = EditText(this).apply {
-            setText((prefs.groupWords[g.id] ?: g.words).joinToString(", "))
+            setText(g.words.joinToString(", "))
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
             maxLines = 12
             setHint(R.string.group_hint)
@@ -346,7 +346,7 @@ class SettingsActivity : Activity() {
         AlertDialog.Builder(this).setTitle(g.label).setView(input)
             .setPositiveButton(R.string.save) { _, _ ->
                 val words = Groups.parse(input.text.toString())
-                prefs.groupWords = if (words == g.words) prefs.groupWords - g.id else prefs.groupWords + (g.id to words)
+                prefs.groupWords = if (words == Groups.ALL.firstOrNull { it.id == g.id }?.words) prefs.groupWords - g.id else prefs.groupWords + (g.id to words)
                 showGroups()
             }
             .setNeutralButton(R.string.group_reset) { _, _ ->

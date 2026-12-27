@@ -17,9 +17,11 @@ import android.os.Build
 import android.os.Bundle
 import android.os.UserHandle
 import android.provider.Settings
+import android.text.InputType
 import android.view.Gravity
 import android.view.View
 import android.view.WindowInsets
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.PopupMenu
@@ -135,6 +137,8 @@ class HomeActivity : Activity(), Apps.Listener {
                 water.stop()
             }
             onEmptyLongPress = ::showStartMenu
+            onHeading = ::showGroupMenu
+            onGroupsMoved = { ids -> groups?.let { changeGroups(it.reordered(ids)) } }
         }
         footer = TextView(this).apply {
             text = "→"
@@ -238,9 +242,8 @@ class HomeActivity : Activity(), Apps.Listener {
     }
 
     private fun applyGroups() {
-        val g = if (prefs.autoGroup) Groups(prefs.groupWords) else null
-        groups = g
-        grid.groupOf = g?.let { { tile -> it.of(tile, apps) } }
+        groups = if (prefs.autoGroup) Groups(prefs.groupWords, prefs.groupSetup) else null
+        grid.groups = groups
     }
 
     /** Fits the pages between the system bars and, if it is on, the Start bar. */
@@ -519,10 +522,109 @@ class HomeActivity : Activity(), Apps.Listener {
     }
 
     private fun askGroup(v: TileView) {
-        val names = listOf(getString(R.string.group_auto)) + Groups.ALL.map { it.label }
+        val all = groups?.all ?: return
+        val names = listOf(getString(R.string.group_auto), getString(R.string.group_add)) + all.map { it.label }
         AlertDialog.Builder(this).setTitle(R.string.move_group).setItems(names.toTypedArray()) { _, i ->
-            grid.update(v, v.tile.copy(group = Groups.ALL.getOrNull(i - 1)?.id))
+            if (i == 1) return@setItems askName(R.string.group_add, "") { grid.update(v, v.tile.copy(group = addGroup(it))) }
+            grid.update(v, v.tile.copy(group = all.getOrNull(i - 2)?.id))
         }.show()
+    }
+
+    private fun changeGroups(setup: GroupSetup) {
+        prefs.groupSetup = setup
+        applyGroups()
+    }
+
+    /** Puts a new, empty group at the top and returns its id. */
+    private fun addGroup(name: String): String {
+        val id = GroupSetup.newId()
+        val old = prefs.groupSetup
+        prefs.autoGroup = true
+        changeGroups(old.copy(own = old.own + id, labels = old.labels + (id to name), order = if (old.order.isEmpty()) old.order else listOf(id) + old.order))
+        return id
+    }
+
+    private fun askName(title: Int, now: String, done: (String) -> Unit) {
+        val input = EditText(this).apply {
+            setText(now)
+            setHint(R.string.group_name)
+            isSingleLine = true
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            selectAll()
+        }
+        AlertDialog.Builder(this).setTitle(title).setView(input)
+            .setPositiveButton(android.R.string.ok) { _, _ -> input.text.toString().trim().let { if (it.isNotEmpty()) done(it) } }
+            .setNegativeButton(android.R.string.cancel, null).show()
+    }
+
+    /** Asks for a name, makes the group and offers to fill it. */
+    private fun newGroup() = askName(R.string.group_add, "") {
+        val id = addGroup(it)
+        start.smoothScrollTo(0, 0)
+        pickApps(id)
+    }
+
+    private fun showGroupMenu(id: String, y: Float) {
+        val g = groups ?: return
+        val menu = AppMenu(this)
+        menu.item(getString(R.string.group_pick)) { pickApps(id) }
+        menu.item(getString(R.string.group_rename)) {
+            askName(R.string.group_rename, g.labelOf(id).orEmpty()) { changeGroups(g.setup.copy(labels = g.setup.labels + (id to it))) }
+        }
+        menu.item(getString(R.string.group_add)) { newGroup() }
+        if (g.isOwn(id)) menu.item(getString(R.string.group_delete)) { deleteGroup(id) }
+        val p = IntArray(2)
+        grid.getLocationInWindow(p)
+        val top = p[1] + y.toInt()
+        menu.show(window.decorView, p[0] + (16 * dp).toInt(), top, top + (54 * dp).toInt())
+    }
+
+    /** Its tiles go back to where their names put them. */
+    private fun deleteGroup(id: String) {
+        val old = prefs.groupSetup
+        prefs.groupWords = prefs.groupWords - id
+        changeGroups(old.copy(own = old.own - id, labels = old.labels - id, order = old.order - id))
+        replaceTiles(grid.snapshot().map { if (it.group == id) it.copy(group = null) else it })
+    }
+
+    private fun replaceTiles(tiles: List<Tile>) {
+        if (tiles == grid.snapshot()) return
+        saveEdit(tiles)
+        grid.setTiles(tiles)
+    }
+
+    /** Ticks the apps of a group. Apps that are not on Start yet are pinned. */
+    private fun pickApps(id: String) {
+        val g = groups ?: return
+        val now = grid.snapshot()
+        val here = now.filter { !it.isFolder && g.of(it, apps) == id }.map { it.key }.toSet()
+        val inFolders = now.filter { it.isFolder }.flatMap { it.children }.map { it.key }.toSet()
+        val list = apps.list.filter { it.key !in inFolders }.sortedBy { it.key !in here }
+        val ticked = BooleanArray(list.size) { list[it].key in here }
+        AlertDialog.Builder(this).setTitle(g.labelOf(id))
+            .setMultiChoiceItems(list.map { it.label }.toTypedArray(), ticked) { _, i, on -> ticked[i] = on }
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                val want = list.filterIndexed { i, _ -> ticked[i] }
+                replaceTiles(regroup(now, id, here, want.map { Tile(it.key, it.label, TileSize.MEDIUM) }, list.map { it.key }.toSet()))
+            }
+            .setNegativeButton(android.R.string.cancel, null).show()
+    }
+
+    /** [now] with exactly [want] of the [offered] apps in group [id]; [here] were in it before. */
+    private fun regroup(now: List<Tile>, id: String, here: Set<String>, want: List<Tile>, offered: Set<String>): List<Tile> {
+        val wanted = want.map { it.key }.toSet()
+        val moved = now.map { t ->
+            when {
+                t.key !in offered -> t
+                t.key in wanted -> if (t.key in here) t else t.copy(group = id)
+                t.key !in here -> t
+                // Taken out: back to its own group, or aside if this one is its own.
+                t.group == id -> t.copy(group = null).let { if (groups!!.of(it, apps) == id) it.copy(group = Groups.OTHER) else it }
+                else -> t.copy(group = Groups.OTHER)
+            }
+        }
+        val pinned = now.map { it.key }.toSet()
+        return moved + want.filter { it.key !in pinned }.map { it.copy(group = id) }
     }
 
     private fun hide(app: AppInfo) {
@@ -546,6 +648,7 @@ class HomeActivity : Activity(), Apps.Listener {
         val menu = PopupMenu(this, anchor, Gravity.CENTER)
         menu.menu.add(R.string.settings_title).setOnMenuItemClickListener { openSettings(); true }
         menu.menu.add(R.string.all_apps).setOnMenuItemClickListener { pager.show(1); true }
+        menu.menu.add(R.string.group_add).setOnMenuItemClickListener { newGroup(); true }
         menu.menu.add(R.string.water).setOnMenuItemClickListener { toggleWater(); true }
         menu.menu.add(R.string.add_tile).setOnMenuItemClickListener { special.showAddDialog(); true }
         menu.setOnDismissListener { root.removeView(anchor) }

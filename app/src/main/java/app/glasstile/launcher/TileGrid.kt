@@ -99,9 +99,11 @@ class TileGrid(context: Context, private val style: TileStyle) : ViewGroup(conte
         clipToPadding = false
         isLongClickable = true
         setOnLongClickListener {
-            if (!editing) onEmptyLongPress()
+            val s = headingAt(downY)
+            if (!editing && (s == null || !startMove(s))) onEmptyLongPress()
             true
         }
+        setOnClickListener { headingAt(downY)?.id?.let { onHeading(it, headingAt(downY)!!.top) } }
         addView(title)
     }
 
@@ -137,7 +139,7 @@ class TileGrid(context: Context, private val style: TileStyle) : ViewGroup(conte
         commit()
     }
 
-    fun hasTileAt(x: Float, y: Float) = tileAt(x, y) != null || band.contains(x.toInt(), y.toInt())
+    fun hasTileAt(x: Float, y: Float) = tileAt(x, y) != null || headingAt(y) != null || band.contains(x.toInt(), y.toInt())
 
     fun setTiles(tiles: List<Tile>) {
         exitEdit()
@@ -291,13 +293,21 @@ class TileGrid(context: Context, private val style: TileStyle) : ViewGroup(conte
 
     // ---- Groups -------------------------------------------------------------------------------
 
-    /** Names the group of a tile; null while tiles are not grouped. */
-    var groupOf: ((Tile) -> String)? = null
+    /** Null while tiles are not grouped. */
+    var groups: Groups? = null
         set(v) {
             field = v
             requestLayout()
+            invalidate()
         }
-    val grouped get() = groupOf != null
+    val grouped get() = groups != null
+    val groupOf: ((Tile) -> String)? get() = groups?.let { g -> { tile -> g.of(tile, style.apps) } }
+
+    /** A heading was tapped; gives the group and where to put a menu. */
+    var onHeading: (String, Float) -> Unit = { _, _ -> }
+
+    /** The headings on Start were put in a new order. */
+    var onGroupsMoved: (List<String>) -> Unit = {}
 
     private class Section(val id: String?, val label: String?, val views: List<TileView>) {
         var top = 0f
@@ -310,8 +320,10 @@ class TileGrid(context: Context, private val style: TileStyle) : ViewGroup(conte
     private fun makeSections(): List<Section> {
         val of = groupOf ?: return listOf(Section(null, null, views))
         val byGroup = views.groupBy { of(it.tile) }
-        return (listOf(Groups.TOP) + Groups.ALL.map { it.id }).mapNotNull { id ->
-            byGroup[id]?.let { Section(id, Groups.labelOf(id), it) }
+        val g = groups!!
+        return (listOf(Groups.TOP) + g.all.map { it.id }).mapNotNull { id ->
+            // Groups of one's own show even when empty, so that tiles can be dragged in.
+            (byGroup[id] ?: if (g.isOwn(id)) emptyList() else null)?.let { Section(id, g.labelOf(id), it) }
         }
     }
 
@@ -326,8 +338,87 @@ class TileGrid(context: Context, private val style: TileStyle) : ViewGroup(conte
         for (s in sections) {
             val label = s.label ?: continue
             val text = TextUtils.ellipsize(label, heading, width - 2 * side, TextUtils.TruncateAt.END)
-            canvas.drawText(text, 0, text.length, side, s.top + HEADING * dp - 13 * dp, heading)
+            val y = s.top + HEADING * dp - 13 * dp
+            canvas.drawText(text, 0, text.length, side, y, heading)
+            for (i in 0..2) canvas.drawCircle(width - side - (4 + i * 7) * dp, y - 9 * dp, 1.8f * dp, dots)
+            if (s.views.isEmpty()) canvas.drawText(context.getString(R.string.group_empty), side, y + 36 * dp, hint)
         }
+    }
+
+    private val dots = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xB3FFFFFF.toInt() }
+    private val hint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xB3FFFFFF.toInt()
+        textSize = 14 * dp
+    }
+
+    private fun headingAt(y: Float) =
+        sections.firstOrNull { it.label != null && y >= it.top && y < it.top + HEADING * dp }
+
+    /**
+     * Moving a whole group. The tiles step aside for a list of all headings, short enough to fit
+     * on the screen, so that a group can go anywhere in one stroke.
+     */
+    private class Mover(val order: MutableList<Section>, val moving: Section, val top: Float, val step: Float, val visible: Rect)
+
+    private var mover: Mover? = null
+
+    private fun startMove(s: Section): Boolean {
+        val list = sections.filter { it.label != null }.toMutableList()
+        val scroller = scroller() ?: return false
+        if (list.size < 2) return false
+        val from = scroller.scrollY - topIn(scroller) + scroller.paddingTop
+        val area = Rect(0, from, width, from + scroller.height - scroller.paddingTop - scroller.paddingBottom)
+        val step = minOf(54 * dp, (area.height() - 2 * gap) / list.size)
+        // The heading stays under the finger if there is room above and below.
+        val top = (touchY - (list.indexOf(s) + 0.5f) * step)
+            .coerceIn(area.top + gap, maxOf(area.top + gap, area.bottom - gap - step * list.size))
+        mover = Mover(list, s, top, step, area)
+        parent?.requestDisallowInterceptTouchEvent(true)
+        performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        invalidate()
+        return true
+    }
+
+    private fun moveGroup(ev: MotionEvent, m: Mover) {
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_MOVE -> {
+                val to = ((ev.y - m.top) / m.step).toInt().coerceIn(0, m.order.lastIndex)
+                if (m.order.indexOf(m.moving) != to) {
+                    m.order.remove(m.moving)
+                    m.order.add(to, m.moving)
+                    performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                }
+                invalidate()
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                mover = null
+                val ids = m.order.mapNotNull { it.id }
+                val before = sections.filter { it.label != null }.mapNotNull { it.id }
+                if (ev.actionMasked == MotionEvent.ACTION_UP && ids != before) {
+                    animateNextLayout = true
+                    onGroupsMoved(ids)
+                }
+                invalidate()
+            }
+        }
+    }
+
+    private fun drawMover(canvas: Canvas, m: Mover) {
+        bandPaint.color = 0xA6000000.toInt()
+        canvas.drawRect(m.visible.left.toFloat(), m.visible.top - height.toFloat(), width.toFloat(), m.visible.bottom + height.toFloat(), bandPaint)
+        fun row(s: Section, y: Float, on: Boolean) {
+            val inset = side
+            bandPaint.color = if (on) (style.accent or (0xFF shl 24)) else 0x33FFFFFF
+            canvas.drawRect(inset, y + 2 * dp, width - inset, y + m.step - 2 * dp, bandPaint)
+            val size = heading.textSize
+            heading.textSize = minOf(21 * dp, m.step * 0.5f)
+            val text = TextUtils.ellipsize(s.label, heading, width - 2 * inset - 60 * dp, TextUtils.TruncateAt.END)
+            canvas.drawText(text, 0, text.length, inset + 14 * dp, y + m.step / 2 + heading.textSize * 0.35f, heading)
+            heading.textSize = size
+            for (i in -1..1) canvas.drawRect(width - inset - 32 * dp, y + m.step / 2 + i * 5 * dp - dp, width - inset - 14 * dp, y + m.step / 2 + i * 5 * dp, dots)
+        }
+        m.order.forEachIndexed { i, s -> if (s !== m.moving) row(s, m.top + i * m.step, false) }
+        row(m.moving, (touchY - m.step / 2).coerceIn(m.top - m.step / 2, m.top + (m.order.size - 0.5f) * m.step), true)
     }
 
     // ---- Layout -------------------------------------------------------------------------------
@@ -379,6 +470,8 @@ class TileGrid(context: Context, private val style: TileStyle) : ViewGroup(conte
             }
             section.views.forEachIndexed { i, v -> place(v, cells[i], y + if (cells[i].row >= bandRow) bandHeight else 0f) }
             y += (cells.indices.maxOfOrNull { cells[it].row + sizes[it].h } ?: 0) * pitch + bandHeight
+            if (section.views.isEmpty()) y += 34 * dp // Room for the hint.
+            bottom = maxOf(bottom, y.toInt())
             section.bottom = y
         }
         setMeasuredDimension(w, resolveSize((bottom + side).toInt(), heightMeasureSpec))
@@ -513,7 +606,11 @@ class TileGrid(context: Context, private val style: TileStyle) : ViewGroup(conte
             // The empty part of a group, or its heading: to the end of that group.
             grouped -> (sections.firstOrNull { cy < it.bottom } ?: sections.lastOrNull())?.let { s ->
                 val last = s.views.lastOrNull { it !== v }
-                if (last == null) null else Place(false, views.indexOf(last), s.id)
+                when {
+                    last != null -> Place(false, views.indexOf(last), s.id)
+                    s.views.isEmpty() -> Place(false, Int.MAX_VALUE, s.id)
+                    else -> null
+                }
             }
             cy > (views.filter { it !== v }.maxOfOrNull { slots[it]?.bottom ?: 0 } ?: 0) -> Place(false, Int.MAX_VALUE)
             else -> null
@@ -603,9 +700,13 @@ class TileGrid(context: Context, private val style: TileStyle) : ViewGroup(conte
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(ev: MotionEvent): Boolean {
-        if (!editing) return super.onTouchEvent(ev)
         touchX = ev.x
         touchY = ev.y
+        mover?.let {
+            moveGroup(ev, it)
+            return true
+        }
+        if (!editing) return super.onTouchEvent(ev)
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 downX = ev.x
@@ -616,7 +717,7 @@ class TileGrid(context: Context, private val style: TileStyle) : ViewGroup(conte
                 // Dragging the selected tile moves it; dragging anything else scrolls the page.
                 if (pressedButton != 0 || (pressed != null && pressed === selected)) {
                     parent?.requestDisallowInterceptTouchEvent(true)
-                } else if (pressed != null) {
+                } else if (pressed != null || headingAt(ev.y) != null) {
                     postDelayed(grabPressed, ViewConfiguration.getLongPressTimeout().toLong())
                 }
             }
@@ -653,7 +754,15 @@ class TileGrid(context: Context, private val style: TileStyle) : ViewGroup(conte
     }
 
     /** A long press picks up any tile, also while another one is selected. */
-    private val grabPressed = Runnable { pressed?.takeIf { editing && it.parent === this }?.let(::startDrag) }
+    private val grabPressed = Runnable {
+        if (!editing) return@Runnable
+        val v = pressed
+        if (v != null) {
+            if (v.parent === this) startDrag(v)
+        } else {
+            headingAt(downY)?.let(::startMove)
+        }
+    }
 
     private fun tap() {
         val s = selected
@@ -711,6 +820,7 @@ class TileGrid(context: Context, private val style: TileStyle) : ViewGroup(conte
     private val bandPaint = Paint()
 
     override fun dispatchDraw(canvas: Canvas) {
+        mover?.let { return drawMover(canvas, it) }
         drawHeadings(canvas)
         if (openFolder != null && !band.isEmpty) {
             bandPaint.color = 0x66000000

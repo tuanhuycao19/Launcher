@@ -33,6 +33,7 @@ class Backup private constructor(private val json: JSONObject, val tiles: List<T
         prefs.waterFlood = s.optBoolean("waterFlood", prefs.waterFlood)
         prefs.waterBend = s.optInt("waterBend", prefs.waterBend).coerceIn(0, 100)
         prefs.autoGroup = s.optBoolean("autoGroup", prefs.autoGroup)
+        s.optJSONObject("groupSetup")?.let { o -> runCatching { GroupSetup.fromJson(o) }.onSuccess { prefs.groupSetup = it } }
         s.optJSONObject("groupWords")?.let { o ->
             prefs.groupWords = o.keys().asSequence().associateWith { Groups.parse(o.getString(it)) }
         }
@@ -50,7 +51,7 @@ class Backup private constructor(private val json: JSONObject, val tiles: List<T
                 .put("accent", prefs.accent).put("opacity", prefs.opacity).put("blur", prefs.blur)
                 .put("corner", prefs.corner).put("columns", prefs.columns).put("whiteIcons", prefs.whiteIcons)
                 .put("swipeSearch", prefs.swipeSearch).put("background", prefs.background.name)
-                .put("startBar", prefs.startBar).put("waterButton", prefs.waterButton).put("waterSpeed", prefs.waterSpeed).put("waterBend", prefs.waterBend).put("waterFlood", prefs.waterFlood).put("autoGroup", prefs.autoGroup)
+                .put("startBar", prefs.startBar).put("waterButton", prefs.waterButton).put("waterSpeed", prefs.waterSpeed).put("waterBend", prefs.waterBend).put("waterFlood", prefs.waterFlood).put("autoGroup", prefs.autoGroup).put("groupSetup", prefs.groupSetup.toJson())
                 .put("groupWords", JSONObject(prefs.groupWords.mapValues { it.value.joinToString(", ") }))
                 .put("appGrid", prefs.appGrid).put("lunar", prefs.lunar).put("frequent", prefs.frequent)
                 .put("autoAccent", prefs.autoAccent).put("hidden", JSONObject(prefs.hidden))

@@ -1,6 +1,27 @@
 package app.glasstile.launcher
 
 import android.content.pm.ApplicationInfo
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** The user's changes to the list of groups: their order, new names, and groups of their own. */
+data class GroupSetup(
+    val order: List<String> = emptyList(),
+    val labels: Map<String, String> = emptyMap(),
+    val own: List<String> = emptyList(),
+) {
+    fun toJson(): JSONObject = JSONObject().put("order", JSONArray(order)).put("labels", JSONObject(labels)).put("own", JSONArray(own))
+
+    companion object {
+        fun fromJson(o: JSONObject): GroupSetup {
+            fun list(key: String) = o.getJSONArray(key).let { a -> (0 until a.length()).map(a::getString) }
+            val labels = o.getJSONObject("labels")
+            return GroupSetup(list("order"), labels.keys().asSequence().associateWith(labels::getString), list("own"))
+        }
+
+        fun newId() = "own:" + java.util.UUID.randomUUID()
+    }
+}
 
 /** One heading on Start and the words that put an app under it. */
 class Group(val id: String, val label: String, val words: List<String>)
@@ -10,11 +31,30 @@ class Group(val id: String, val label: String, val words: List<String>)
  * without accents against the app's name, and failing that against its package name. The longest
  * match wins, so "zalopay" beats "zalo". [custom] replaces the words of a group by its id.
  */
-class Groups(custom: Map<String, List<String>> = emptyMap()) {
+class Groups(custom: Map<String, List<String>> = emptyMap(), val setup: GroupSetup = GroupSetup()) {
+    /** Every group, the user's own included, in the order they appear on Start. */
+    val all: List<Group> = run {
+        val given = setup.own.map { Group(it, setup.labels[it].orEmpty(), custom[it].orEmpty()) } +
+            ALL.map { Group(it.id, setup.labels[it.id] ?: it.label, custom[it.id] ?: it.words) }
+        val place = setup.order.withIndex().associate { it.value to it.index }
+        // New groups of one's own go first, groups that came with an update last.
+        given.sortedBy { place[it.id] ?: if (it.id in setup.own) -1 else Int.MAX_VALUE }
+    }
+
+    fun labelOf(id: String) = all.firstOrNull { it.id == id }?.label
+    fun isOwn(id: String) = id in setup.own
+
+    /** The setup after the groups in [shown] were put in a new order; the hidden ones keep their places. */
+    fun reordered(shown: List<String>): GroupSetup {
+        val next = shown.iterator()
+        return setup.copy(order = all.map { if (it.id in shown) next.next() else it.id })
+    }
+
     private class Word(val text: String, val joined: String, val group: String)
 
-    private val words = ALL.flatMap { g ->
-        (custom[g.id] ?: g.words).map { clean(it) }.filter { it.isNotEmpty() }.map { Word(it, it.replace(" ", ""), g.id) }
+    // The user's own groups come first here too, so that their words win a tie.
+    private val words = all.sortedBy { !isOwn(it.id) }.flatMap { g ->
+        g.words.map { clean(it) }.filter { it.isNotEmpty() }.map { Word(it, it.replace(" ", ""), g.id) }
     }.sortedByDescending { it.joined.length } // Stable: for equal lengths the earlier group wins.
     private val known = HashMap<String, String>()
 
@@ -22,7 +62,7 @@ class Groups(custom: Map<String, List<String>> = emptyMap()) {
 
     /** The group of a tile: where it was put by hand, else worked out from what it shows. */
     fun of(tile: Tile, apps: Apps): String {
-        tile.group?.let { g -> if (g == TOP || ALL.any { it.id == g }) return g }
+        tile.group?.let { g -> if (g == TOP || all.any { it.id == g }) return g }
         if (tile.isBuiltIn || tile.widgetId != null) return TOP
         if (tile.isFolder) {
             // Whatever most of its tiles are.
@@ -68,8 +108,6 @@ class Groups(custom: Map<String, List<String>> = emptyMap()) {
         fun clean(s: String) = AppInfo.fold(s).replace(NOT_WORD, " ").trim()
 
         fun parse(text: String) = text.split(',', ';', '\n').map { it.trim() }.filter { it.isNotEmpty() }.distinct()
-
-        fun labelOf(id: String) = ALL.firstOrNull { it.id == id }?.label
 
         private fun group(id: String, label: String, words: String) = Group(id, label, parse(words))
 

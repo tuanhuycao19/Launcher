@@ -148,10 +148,16 @@
     <string name="group_heading">nhóm ô</string>
     <string name="group_auto_show">Tự động nhóm ô theo loại ứng dụng</string>
     <string name="group_words">Từ khóa của từng nhóm</string>
-    <string name="group_note">Ứng dụng được xếp theo tên trong danh sách từ khóa. Kéo một ô sang nhóm khác để tự xếp. Tắt đi thì các ô trở về bố cục cũ.</string>
+    <string name="group_note">Ứng dụng được xếp theo tên trong danh sách từ khóa. Kéo một ô sang nhóm khác để tự xếp. Nhấn giữ tiêu đề để dời cả nhóm, chạm tiêu đề để đổi tên hoặc thêm nhóm. Tắt đi thì các ô trở về bố cục cũ.</string>
     <string name="group_hint">Các tên ứng dụng, cách nhau bằng dấu phẩy</string>
     <string name="group_reset">Mặc định</string>
     <string name="group_auto">Tự động</string>
     <string name="move_group">Chuyển sang nhóm khác</string>
     <string name="save">Lưu</string>
+    <string name="group_add">Thêm nhóm mới</string>
+    <string name="group_name">Tên nhóm</string>
+    <string name="group_pick">Chọn ứng dụng cho nhóm</string>
+    <string name="group_rename">Đổi tên nhóm</string>
+    <string name="group_delete">Xóa nhóm</string>
+    <string name="group_empty">Kéo ô vào đây</string>
 </resources>

@@ -900,4 +900,63 @@ class HomeScreenTest {
         settle()
         assertFalse(grid.grouped)
     }
+
+    private fun dialog() = org.robolectric.shadows.ShadowAlertDialog.getLatestDialog() as android.app.AlertDialog
+    private fun popupTexts() = all(shadowOf(RuntimeEnvironment.getApplication()).latestPopupWindow.contentView).filterIsInstance<android.widget.TextView>()
+
+    @Test
+    fun groupsCanBeMovedAddedAndDeleted() {
+        Prefs(context).autoGroup = true
+        val a = home().get()
+        val grid = find<TileGrid>(a)
+        fun tile(name: String) = grid.views.last { it.tile.label == name }
+        fun heading(name: String): Pair<Float, Float> {
+            val p = IntArray(2)
+            tile(name).getLocationInWindow(p)
+            return 200f to p[1] - 25 * 2.6f
+        }
+        val layout = grid.snapshot()
+
+        // Hold the second heading and drag it above the first.
+        assertTrue(tile("Điện thoại").top < tile("Bản đồ").top)
+        val at = heading("Bản đồ")
+        touch(a, MotionEvent.ACTION_DOWN, at.first, at.second)
+        settle(700)
+        for (i in 1..10) touch(a, MotionEvent.ACTION_MOVE, at.first, at.second - i * 30f)
+        shot(a, "group_move")
+        touch(a, MotionEvent.ACTION_UP, at.first, at.second - 300f)
+        settle()
+        assertTrue(tile("Bản đồ").top < tile("Điện thoại").top)
+        assertEquals("travel", Prefs(a).groupSetup.order.first())
+        assertEquals(layout, grid.snapshot())
+        assertEquals(Groups.ALL.size, Prefs(a).groupSetup.order.toSet().size)
+
+        // A tap opens the menu; from there comes a new group, filled from the list of apps.
+        heading("Bản đồ").let { tap(a, it.first, it.second) }
+        popupTexts().first { it.text == "Thêm nhóm mới" }.performClick()
+        all(dialog().window!!.decorView).filterIsInstance<android.widget.EditText>().first().setText("Của tôi")
+        dialog().getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick()
+        settle()
+        val id = Prefs(a).groupSetup.own.single()
+        shot(a, "group_empty")
+        val picker = dialog()
+        val names = (0 until picker.listView.adapter.count).map { picker.listView.adapter.getItem(it).toString() }
+        for (n in listOf("Zalo", "Nhạc")) names.indexOf(n).let { picker.listView.performItemClick(picker.listView, it, it.toLong()) }
+        picker.getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick()
+        settle()
+        assertEquals(id, tile("Nhạc").tile.group)
+        assertEquals(id, tile("Zalo").tile.group) // Was not on Start before.
+        assertEquals(tile("Nhạc").top, tile("Zalo").top)
+        assertTrue(tile("Nhạc").top < tile("Bản đồ").top)
+        shot(a, "group_new")
+
+        heading("Nhạc").let { tap(a, it.first, it.second) }
+        popupTexts().first { it.text == "Xóa nhóm" }.performClick()
+        settle()
+        assertTrue(Prefs(a).groupSetup.own.isEmpty())
+        assertEquals("fun", grid.groupOf!!(tile("Nhạc").tile))
+        assertEquals(null, tile("Zalo").tile.group)
+        assertEquals("travel", Prefs(a).groupSetup.order.first())
+        assertEquals(Prefs(a).groupSetup, GroupSetup.fromJson(Prefs(a).groupSetup.toJson()))
+    }
 }

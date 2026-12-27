@@ -107,6 +107,11 @@ class Prefs(context: Context) {
         }.getOrDefault(emptyMap())
         set(v) = store.edit().putString("groupWords", JSONObject(v.mapValues { it.value.joinToString(", ") }).toString()).apply()
 
+    var groupSetup: GroupSetup
+        get() = store.getString("groupSetup", null)
+            ?.let { runCatching { GroupSetup.fromJson(JSONObject(it)) }.getOrNull() } ?: GroupSetup()
+        set(v) = store.edit().putString("groupSetup", v.toJson().toString()).apply()
+
     /** Show the app list as a grid instead of one app per line. */
     var appGrid: Boolean
         get() = store.getBoolean("appGrid", false)

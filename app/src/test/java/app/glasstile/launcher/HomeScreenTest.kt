@@ -964,7 +964,7 @@ class HomeScreenTest {
     @Test
     fun startMenuFloatsOverTheTiles() {
         Prefs(context).startMenu = true
-        Prefs(context).usage = Usage(emptyMap()).opened("com.example.app9/.Main#0", 1).opened("com.example.app6/.Main#0", 1)
+        Prefs(context).usage = Usage(emptyMap()).opened("com.example.app9/.Main#0", System.currentTimeMillis()).opened("com.example.app6/.Main#0", System.currentTimeMillis() - 3 * 24 * 3600_000L)
         val a = home().get()
         val menu = find<StartMenu>(a)
         val bar = find<StartBar>(a)
@@ -977,18 +977,36 @@ class HomeScreenTest {
         assertEquals(0, find<Pager>(a).page) // The tiles stay where they are.
         shot(a, "menu")
         fun shown() = all(menu).filterIsInstance<android.widget.TextView>().filter { it.isShown }.map { it.text.toString() }
-        assertTrue(shown().containsAll(listOf("Đã ghim", "Đề xuất", "Điện thoại", "Zalo", "Bản đồ")))
+        assertTrue(shown().containsAll(listOf("Đã ghim", "Đề xuất", "Tất cả", "Xem: Danh sách  ▾", "Điện thoại", "Zalo", "Bản đồ")))
         val panel = menu.getChildAt(0)
-        assertTrue(panel.height < a.window.decorView.height * 0.85f && panel.bottom <= bar.top)
+        assertTrue(panel.height < a.window.decorView.height * 0.95f && panel.bottom <= bar.top)
 
-        // All apps, with search, inside the panel; Back leads out step by step.
-        all(menu).filterIsInstance<android.widget.TextView>().first { it.text.startsWith("Tất cả") }.performClick()
+        // All apps follow in the same scroll, without another step.
+        val list = all(menu).filterIsInstance<android.widget.ListView>().single()
+        val items = (0 until list.adapter.count).map { list.adapter.getItem(it) }
+        assertEquals(names.size, items.filterIsInstance<AppInfo>().size)
+        assertEquals('A', items[1])
+        val letters = all(menu).filterIsInstance<LetterBar>().single()
+        assertFalse(letters.isShown)
+        list.setSelection(5)
         settle()
+        assertTrue(letters.isShown)
         shot(a, "menu_all")
-        assertTrue(menu.list.isShown)
+        menu.onGrid(true)
+        settle()
+        list.setSelection(0)
+        settle()
+        assertTrue(Prefs(a).appGrid)
+        shot(a, "menu_grid")
+
+        // Search replaces it all; Back clears that first, then closes.
+        all(menu).filterIsInstance<android.widget.EditText>().single().setText("zalo")
+        settle(200)
+        assertTrue("Tìm trên Google" in shown())
+        assertFalse("Đã ghim" in shown())
         @Suppress("DEPRECATION") a.onBackPressed()
-        assertFalse(menu.list.isShown)
-        assertTrue(menu.isOpen)
+        settle(200)
+        assertTrue(menu.isOpen && "Đã ghim" in shown())
         @Suppress("DEPRECATION") a.onBackPressed()
         settle()
         assertEquals(View.GONE, menu.visibility)

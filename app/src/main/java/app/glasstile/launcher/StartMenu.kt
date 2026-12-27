@@ -14,19 +14,24 @@ import android.view.ViewOutlineProvider
 import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
 import android.widget.LinearLayout
-import android.widget.ScrollView
+import android.widget.PopupMenu
 import android.widget.TextView
 
 /**
- * A Start menu that floats over the tiles, in the manner of Windows 11: search, what is pinned,
- * what is used most, and all apps one tap away. This view covers the screen; a touch beside the
- * panel closes it.
+ * A Start menu that floats over the tiles, in the manner of Windows 11: search on top, then in one
+ * scroll what is pinned, what is recommended and all apps, and a fixed row at the bottom. This view
+ * covers the screen; a touch beside the panel closes it.
  */
 @SuppressLint("ViewConstructor")
-class StartMenu(context: Context, private val style: TileStyle, val list: AppListPage) : FrameLayout(context) {
+class StartMenu(context: Context, private val style: TileStyle, makeList: (View) -> AppListPage) : FrameLayout(context) {
     /** What to show under "pinned": apps and shortcuts. */
     var pinned: () -> List<Tile> = { emptyList() }
-    var frequent: () -> List<AppInfo> = { emptyList() }
+
+    /** Apps worth offering, best first, each with a line saying why. */
+    var recommended: () -> List<Pair<AppInfo, String>> = { emptyList() }
+
+    /** Switches the list of all apps between lines and a grid. */
+    var onGrid: (Boolean) -> Unit = {}
     var onLaunch: (AppInfo, View) -> Unit = { _, _ -> }
     var onShortcut: (Tile, View) -> Unit = { _, _ -> }
     var onMenu: (AppInfo, View) -> Unit = { _, _ -> }
@@ -55,19 +60,20 @@ class StartMenu(context: Context, private val style: TileStyle, val list: AppLis
         setWillNotDraw(false)
         isClickable = true // Touches on the panel must not close it.
         elevation = 18 * dp
-        foreground = pill(0, 0x4DFFFFFF, radius)
+        foreground = outline(0x4DFFFFFF, radius)
         clipToOutline = true
         outlineProvider = object : ViewOutlineProvider() {
             override fun getOutline(view: View, outline: Outline) = outline.setRoundRect(0, 0, view.width, view.height, radius)
         }
     }
 
+    /** Everything above the list of all apps; scrolls with it. */
     private val body = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
-        setPadding(px(16), 0, px(16), px(8))
+        setPadding(px(12), 0, px(12), 0)
     }
-    private val front = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-    private val everything = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+    val list = makeList(body)
+    private var expanded = false
     private val lockButton = label("⏻", 20f).apply {
         gravity = Gravity.CENTER
         contentDescription = context.getString(R.string.lock_now)
@@ -80,34 +86,10 @@ class StartMenu(context: Context, private val style: TileStyle, val list: AppLis
         visibility = GONE
         setOnClickListener { close() }
 
-        front.addView(
-            label(context.getString(R.string.search_hint), 15f, 0xB3FFFFFF.toInt()).apply {
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(px(18), 0, px(18), 0)
-                background = pill(0x33000000, 0x40FFFFFF)
-                setOnClickListener {
-                    showAll()
-                    list.openSearch()
-                }
-            },
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(42)).apply { setMargins(px(18), px(18), px(18), px(6)) },
-        )
-        front.addView(
-            ScrollView(context).apply {
-                isVerticalScrollBarEnabled = false
-                addView(body)
-            },
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f),
-        )
-        front.addView(foot(), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(54)))
-        panel.addView(front)
-
-        everything.addView(
-            button("‹  " + context.getString(R.string.back)) { showFront() },
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, px(32)).apply { setMargins(px(16), px(12), 0, 0) },
-        )
-        everything.addView(list, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
-        panel.addView(everything)
+        val column = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        column.addView(list, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        column.addView(foot(), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(54)))
+        panel.addView(column)
         addView(panel, LayoutParams(0, 0, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL))
     }
 
@@ -119,17 +101,15 @@ class StartMenu(context: Context, private val style: TileStyle, val list: AppLis
         ellipsize = TextUtils.TruncateAt.END
     }
 
-    private fun pill(color: Int, line: Int, r: Float = 21 * dp) = GradientDrawable().apply {
-        setColor(color)
+    private fun outline(line: Int, r: Float) = GradientDrawable().apply {
         setStroke(px(1), line)
         cornerRadius = r
     }
 
-    private fun button(s: String, onClick: () -> Unit) = label(s, 13f).apply {
+    private fun button(s: String, onClick: (View) -> Unit) = label(s, 13f).apply {
         gravity = Gravity.CENTER
         setPadding(px(12), 0, px(12), 0)
-        background = pill(0x26FFFFFF, 0x1FFFFFFF, 5 * dp)
-        setOnClickListener { onClick() }
+        setOnClickListener(onClick)
     }
 
     private fun foot() = LinearLayout(context).apply {
@@ -156,7 +136,7 @@ class StartMenu(context: Context, private val style: TileStyle, val list: AppLis
         val room = MeasureSpec.getSize(heightMeasureSpec) - paddingTop - paddingBottom
         panel.layoutParams = (panel.layoutParams as LayoutParams).apply {
             width = minOf(MeasureSpec.getSize(widthMeasureSpec) - px(24), px(460))
-            height = minOf(room, px(620)).coerceAtLeast(0)
+            height = minOf(room, px(720)).coerceAtLeast(0)
         }
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)
     }
@@ -167,33 +147,51 @@ class StartMenu(context: Context, private val style: TileStyle, val list: AppLis
     fun refresh() {
         if (visibility != VISIBLE) return
         body.removeAllViews()
-        heading(R.string.menu_pinned, button(context.getString(R.string.menu_all) + "  ›") { showAll() })
-        val tiles = pinned().take(20)
+        val tiles = pinned().take(24)
+        if (tiles.isNotEmpty()) heading(R.string.menu_pinned, null)
         for (line in tiles.chunked(COLUMNS)) {
             val row = LinearLayout(context)
             for (i in 0 until COLUMNS) row.addView(line.getOrNull(i)?.let(::cell) ?: View(context), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             body.addView(row)
         }
-        val used = frequent().take(6)
-        if (used.isNotEmpty()) {
-            heading(R.string.menu_suggested, null)
-            for (pair in used.chunked(2)) {
+        val offers = recommended()
+        if (offers.isNotEmpty()) {
+            val more = if (offers.size <= FEW) null else button(context.getString(if (expanded) R.string.menu_less else R.string.menu_more) + "  ›") {
+                expanded = !expanded
+                refresh()
+            }
+            heading(R.string.menu_suggested, more)
+            for (pair in offers.take(if (expanded) offers.size else FEW).chunked(2)) {
                 val row = LinearLayout(context)
                 for (i in 0..1) row.addView(pair.getOrNull(i)?.let(::suggestion) ?: View(context), LinearLayout.LayoutParams(0, px(54), 1f))
                 body.addView(row)
             }
         }
+        val view = context.getString(if (style.appGrid) R.string.view_grid else R.string.view_list)
+        heading(R.string.menu_all, button(context.getString(R.string.menu_view, view) + "  ▾", ::askView))
         val action = lock()
         lockButton.visibility = if (action == null) GONE else VISIBLE
         lockButton.setOnClickListener { action?.invoke() }
         panel.invalidate()
     }
 
+    private fun askView(anchor: View) {
+        val menu = PopupMenu(context, anchor, Gravity.END)
+        for ((grid, name) in listOf(false to R.string.view_list, true to R.string.view_grid)) {
+            menu.menu.add(name).setCheckable(true).setChecked(style.appGrid == grid).setOnMenuItemClickListener {
+                onGrid(grid)
+                refresh()
+                true
+            }
+        }
+        menu.show()
+    }
+
     private fun heading(text: Int, end: View?) {
         val row = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
         row.addView(label(context.getString(text), 15f).apply { typeface = bold }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         end?.let { row.addView(it, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, px(28))) }
-        body.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(44)).apply { setMargins(px(8), px(4), px(8), 0) })
+        body.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(44)).apply { setMargins(px(10), px(4), 0, 0) })
     }
 
     private fun press(v: View, app: AppInfo?, tile: Tile?) {
@@ -209,7 +207,7 @@ class StartMenu(context: Context, private val style: TileStyle, val list: AppLis
         gravity = Gravity.CENTER_HORIZONTAL
         setPadding(px(2), px(8), px(2), px(6))
         val app = if (tile.isShortcut) null else style.apps.find(tile.key)
-        addView(IconBox(context, style).apply { this.app = app; this.tile = tile }, LinearLayout.LayoutParams(px(46), px(46)))
+        addView(IconBox(context, style).apply { this.app = app; this.tile = tile; plain = true }, LinearLayout.LayoutParams(px(46), px(46)))
         addView(
             label(app?.label ?: tile.label, 12f).apply {
                 gravity = Gravity.CENTER
@@ -219,16 +217,17 @@ class StartMenu(context: Context, private val style: TileStyle, val list: AppLis
         press(this, app, tile)
     }
 
-    private fun suggestion(app: AppInfo): View = LinearLayout(context).apply {
+    private fun suggestion(offer: Pair<AppInfo, String>): View = LinearLayout(context).apply {
+        val (app, note) = offer
         gravity = Gravity.CENTER_VERTICAL
         setPadding(px(8), 0, px(4), 0)
-        addView(IconBox(context, style).apply { this.app = app }, LinearLayout.LayoutParams(px(36), px(36)))
+        addView(IconBox(context, style).apply { this.app = app; plain = true }, LinearLayout.LayoutParams(px(34), px(34)))
         addView(
             LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(px(10), 0, 0, 0)
                 addView(label(app.label, 13f))
-                addView(label(context.getString(R.string.menu_often), 11f, 0x99FFFFFF.toInt()))
+                addView(label(note, 11f, 0x99FFFFFF.toInt()))
             },
         )
         press(this, app, null)
@@ -245,18 +244,6 @@ class StartMenu(context: Context, private val style: TileStyle, val list: AppLis
         list.refreshIcons()
     }
 
-    private fun showAll() {
-        front.visibility = GONE
-        everything.visibility = VISIBLE
-        list.rebuild()
-    }
-
-    private fun showFront() {
-        list.reset()
-        everything.visibility = GONE
-        front.visibility = VISIBLE
-    }
-
     // ---- Opening and closing ------------------------------------------------------------------
 
     fun toggle() = if (isOpen) close() else open()
@@ -264,8 +251,10 @@ class StartMenu(context: Context, private val style: TileStyle, val list: AppLis
     private fun open() {
         closing = false
         visibility = VISIBLE
-        showFront()
+        expanded = false
+        list.reset()
         refresh()
+        list.rebuild()
         onOpened()
         panel.animate().cancel()
         panel.alpha = 0f
@@ -299,14 +288,14 @@ class StartMenu(context: Context, private val style: TileStyle, val list: AppLis
     /** Returns false if there was nothing to go back from. */
     fun back(): Boolean {
         if (!isOpen) return false
-        when {
-            front.visibility == VISIBLE -> close()
-            !list.back() -> showFront()
-        }
+        if (!list.back()) close()
         return true
     }
 
     private companion object {
         const val COLUMNS = 4
+
+        /** Recommendations shown before asking for more. */
+        const val FEW = 6
     }
 }

@@ -163,8 +163,14 @@
     <string name="start_menu_show">Nút Start mở menu nổi kiểu Windows 11</string>
     <string name="menu_pinned">Đã ghim</string>
     <string name="menu_suggested">Đề xuất</string>
-    <string name="menu_often">Hay dùng</string>
     <string name="menu_all">Tất cả</string>
-    <string name="back">Quay lại</string>
     <string name="lock_now">Khóa màn hình</string>
+    <string name="menu_more">Hiện thêm</string>
+    <string name="menu_less">Thu gọn</string>
+    <string name="menu_new">Mới cài</string>
+    <string name="menu_view">Xem: %1$s</string>
+    <string name="view_list">Danh sách</string>
+    <string name="view_grid">Lưới</string>
+    <string name="yesterday">Hôm qua</string>
+    <string name="day_at">%1$s lúc %2$s</string>
 </resources>

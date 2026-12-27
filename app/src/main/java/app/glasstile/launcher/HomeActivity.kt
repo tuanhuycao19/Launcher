@@ -188,9 +188,14 @@ class HomeActivity : Activity(), Apps.Listener {
             }
             onPage = { if (it == 0) listPage.reset() else apps.loadAllShortcuts { if (pager.page == 1) listPage.shortcutsLoaded() } }
         }
-        startMenu = StartMenu(this, style, newList()).apply {
+        startMenu = StartMenu(this, style) { lead -> newList(lead) }.apply {
             pinned = { grid.snapshot().flatten().filter { it.canJoinFolder } }
-            frequent = { mostUsed().filter { it.key !in style.hidden } }
+            recommended = ::recommended
+            onGrid = {
+                prefs.appGrid = it
+                style.read(prefs, dp)
+                lists.forEach { l -> l.rebuild() }
+            }
             onLaunch = ::launch
             onShortcut = ::launchShortcut
             onMenu = { app, v -> showMenu(app, null, v) }
@@ -254,11 +259,11 @@ class HomeActivity : Activity(), Apps.Listener {
         grid.groups = groups
     }
 
-    private fun newList() = AppListPage(this, style).apply {
+    private fun newList(lead: View? = null) = AppListPage(this, style, lead).apply {
         onLaunch = { app, v -> launch(app, v) }
         onMenu = { app, v -> showMenu(app, null, v) }
         onSettings = ::openSettings
-        frequent = ::mostUsed
+        if (lead == null) frequent = ::mostUsed
         onShortcut = ::launchShortcut
         onSearchAction = ::search
     }
@@ -482,6 +487,32 @@ class HomeActivity : Activity(), Apps.Listener {
         }
     }
 
+    /** New apps and the ones used most, the latest first, with when that was. */
+    private fun recommended(): List<Pair<AppInfo, String>> {
+        val now = System.currentTimeMillis()
+        val usage = prefs.usage
+        val used = mostUsed().take(12).associateWith { usage.last(it.key) ?: 0 }
+        val fresh = apps.list.filter { usage.last(it.key) == null && now - it.info.firstInstallTime in 0..WEEK }
+            .associateWith { it.info.firstInstallTime }
+        return (used + fresh).filterKeys { it.key !in style.hidden }.toList().sortedByDescending { it.second }.take(12)
+            .map { (app, at) -> app to if (app in fresh) getString(R.string.menu_new) else whenText(at, now) }
+    }
+
+    /** Such as "Hôm nay lúc 13:49" or "Thứ Sáu lúc 10:36". */
+    private fun whenText(at: Long, now: Long): String {
+        val zone = java.time.ZoneId.systemDefault()
+        fun day(t: Long) = java.time.Instant.ofEpochMilli(t).atZone(zone).toLocalDate()
+        val days = java.time.temporal.ChronoUnit.DAYS.between(day(at), day(now))
+        val locale = java.util.Locale.getDefault()
+        val date = when (days) {
+            0L -> getString(R.string.today)
+            1L -> getString(R.string.yesterday)
+            in 2L..6L -> java.text.SimpleDateFormat("EEEE", locale).format(at).replaceFirstChar { it.titlecase(locale) }
+            else -> return java.text.SimpleDateFormat("d/M/yyyy", locale).format(at)
+        }
+        return getString(R.string.day_at, date, android.text.format.DateFormat.getTimeFormat(this).format(at))
+    }
+
     private fun mostUsed(): List<AppInfo> =
         if (prefs.frequent) prefs.usage.top(System.currentTimeMillis()).mapNotNull(apps::exact) else emptyList()
 
@@ -701,6 +732,8 @@ class HomeActivity : Activity(), Apps.Listener {
     }
 
     companion object {
+        private const val WEEK = 7 * 24 * 3600_000L
+
         /** Lets [PinActivity] add a tile to the running home screen. */
         var addTile: ((Tile) -> Unit)? = null
             private set

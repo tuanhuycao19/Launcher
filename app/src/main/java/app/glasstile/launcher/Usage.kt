@@ -12,6 +12,9 @@ class Usage(private val scores: Map<String, Pair<Double, Long>>) {
 
     fun opened(key: String, now: Long) = Usage(scores + (key to (score(key, now) + 1 to now)))
 
+    /** When an app was last opened, or null. */
+    fun last(key: String): Long? = scores[key]?.second
+
     fun top(now: Long): List<String> = scores.keys.sortedByDescending { score(it, now) }
 
     fun encode(): String = JSONObject().apply {

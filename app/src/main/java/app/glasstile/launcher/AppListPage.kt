@@ -26,7 +26,10 @@ import android.widget.TextView
 
 /** Alphabetical app list with search; tapping a letter header opens the jump grid. */
 @SuppressLint("ViewConstructor")
-class AppListPage(context: Context, private val style: TileStyle) : FrameLayout(context) {
+class AppListPage(context: Context, private val style: TileStyle, private val lead: View? = null) : FrameLayout(context) {
+    /** With a [lead] view above the apps this is the inside of the Start menu, drawn smaller. */
+    private val inMenu = lead != null
+
     var onLaunch: (AppInfo, View) -> Unit = { _, _ -> }
     var onMenu: (AppInfo, View) -> Unit = { _, _ -> }
     var onSettings: () -> Unit = {}
@@ -46,11 +49,13 @@ class AppListPage(context: Context, private val style: TileStyle) : FrameLayout(
     /** Apps side by side: the most used ones, or a line of the grid. */
     private class Cells(val apps: List<AppInfo>, val frequent: Boolean)
 
-    private val rows = ArrayList<Any>() // Char (section header), AppInfo, Cells or Extra.
+    private object Lead
+
+    private val rows = ArrayList<Any>() // Char (section header), AppInfo, Cells, Extra or Lead.
 
     /** The row where each letter starts. */
     private val letterRows = LinkedHashMap<Char, Int>()
-    private val columns get() = if (style.appGrid) 4 else 5
+    private val columns get() = if (style.appGrid || inMenu) 4 else 5
     private val rowAdapter = RowAdapter()
     private val list = ListView(context).apply {
         divider = null
@@ -68,7 +73,20 @@ class AppListPage(context: Context, private val style: TileStyle) : FrameLayout(
         inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
         imeOptions = EditorInfo.IME_ACTION_GO or EditorInfo.IME_FLAG_NO_EXTRACT_UI
         setPadding(px(12), 0, px(12), 0)
-        setBackgroundColor(0x33FFFFFF)
+        if (inMenu) {
+            textSize = 15f
+            setPadding(px(16), 0, px(16), 0)
+            compoundDrawablePadding = px(10)
+            val glass = context.getDrawable(R.drawable.ic_search)!!.apply { setBounds(0, 0, px(18), px(18)) }
+            setCompoundDrawables(glass, null, null, null)
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(0x40000000)
+                setStroke(px(1), 0x40FFFFFF)
+                cornerRadius = 21 * dp
+            }
+        } else {
+            setBackgroundColor(0x33FFFFFF)
+        }
     }
     private val letterBar = LetterBar(context, style)
     private val column = LinearLayout(context).apply {
@@ -88,8 +106,8 @@ class AppListPage(context: Context, private val style: TileStyle) : FrameLayout(
 
     init {
         val bar = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
-        bar.addView(search, LinearLayout.LayoutParams(0, px(44), 1f))
-        bar.addView(
+        bar.addView(search, LinearLayout.LayoutParams(0, px(if (inMenu) 42 else 44), 1f))
+        if (!inMenu) bar.addView(
             TextView(context).apply {
                 text = "⋯"
                 textSize = 26f
@@ -103,7 +121,7 @@ class AppListPage(context: Context, private val style: TileStyle) : FrameLayout(
         column.addView(
             bar,
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(48)).apply {
-                setMargins(px(16), px(10), px(4), px(6))
+                if (inMenu) setMargins(px(16), px(14), px(16), px(8)) else setMargins(px(16), px(10), px(4), px(6))
             },
         )
         val body = FrameLayout(context).apply {
@@ -151,15 +169,10 @@ class AppListPage(context: Context, private val style: TileStyle) : FrameLayout(
                 if (state == AbsListView.OnScrollListener.SCROLL_STATE_TOUCH_SCROLL) hideKeyboard()
             }
 
-            override fun onScroll(view: AbsListView?, first: Int, visible: Int, total: Int) {
-                letterBar.current = when (val r = rows.getOrNull(first)) {
-                    is Char -> r
-                    is AppInfo -> r.letter
-                    is Cells -> if (r.frequent) null else r.apps[0].letter
-                    else -> null
-                }
-            }
+            override fun onScroll(view: AbsListView?, first: Int, visible: Int, total: Int) = showLetters()
         })
+        // Jumps to a row are not reported as scrolling, but they do lay the list out.
+        list.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> showLetters() }
     }
 
     fun setInsets(top: Int, bottom: Int) {
@@ -169,6 +182,18 @@ class AppListPage(context: Context, private val style: TileStyle) : FrameLayout(
         jumpOverlay.setPadding(0, top, 0, bottom)
     }
 
+    /** Marks the letter at the top. In the menu they keep away from the pinned apps above the list. */
+    private fun showLetters() {
+        val top = rows.getOrNull(list.firstVisiblePosition)
+        letterBar.current = when (top) {
+            is Char -> top
+            is AppInfo -> top.letter
+            is Cells -> if (top.frequent) null else top.apps[0].letter
+            else -> null
+        }
+        letterBar.visibility = if (letterBar.letters.isEmpty()) GONE else if (top === Lead) INVISIBLE else VISIBLE
+    }
+
     fun rebuild() {
         val typed = search.text.toString().trim()
         val q = AppInfo.fold(typed)
@@ -176,6 +201,7 @@ class AppListPage(context: Context, private val style: TileStyle) : FrameLayout(
         letterRows.clear()
         val shown = style.apps.list.filter { it.key !in style.hidden }
         if (q.isEmpty()) {
+            if (inMenu) rows += Lead
             frequent().filter { it.key !in style.hidden }.take(columns).takeIf { it.isNotEmpty() }?.let { rows += Cells(it, true) }
             if (style.appGrid) {
                 for (line in shown.chunked(columns)) {
@@ -214,7 +240,7 @@ class AppListPage(context: Context, private val style: TileStyle) : FrameLayout(
             }
         }
         letterBar.letters = letterRows.keys.toList() // None while searching.
-        letterBar.visibility = if (letterBar.letters.isEmpty()) GONE else VISIBLE
+        showLetters()
         rowAdapter.notifyDataSetChanged()
     }
 
@@ -300,13 +326,13 @@ class AppListPage(context: Context, private val style: TileStyle) : FrameLayout(
         override fun getCount() = rows.size
         override fun getItem(position: Int) = rows[position]
         override fun getItemId(position: Int) = position.toLong()
-        override fun getViewTypeCount() = 5
+        override fun getViewTypeCount() = 6
         override fun getItemViewType(position: Int) = when (rows[position]) {
             is Char -> 0
             is AppInfo -> 1
             is Extra -> 2
             is Cells -> if ((rows[position] as Cells).frequent) 3 else 4
-            else -> error("unknown row")
+            else -> 5
         }
 
         override fun getView(position: Int, convertView: View?, parent: ViewGroup): View =
@@ -315,8 +341,18 @@ class AppListPage(context: Context, private val style: TileStyle) : FrameLayout(
                 is Extra -> (convertView as? ExtraRow ?: ExtraRow(context)).also { it.bind(r) }
                 is Cells -> (convertView as? CellsRow)?.takeIf { it.columns == columns }.let { it ?: CellsRow(context, columns) }
                     .also { it.bind(r) }
+                is Lead -> (convertView as? LeadRow ?: LeadRow(context)).also { it.bind() }
                 else -> (convertView as? HeaderRow ?: HeaderRow(context)).also { it.bind(r as Char) }
             }
+    }
+
+    private inner class LeadRow(context: Context) : FrameLayout(context) {
+        fun bind() {
+            val v = lead!!
+            if (v.parent === this) return
+            (v.parent as? ViewGroup)?.removeView(v)
+            addView(v)
+        }
     }
 
     private inner class HeaderRow(context: Context) : FrameLayout(context) {
@@ -328,10 +364,17 @@ class AppListPage(context: Context, private val style: TileStyle) : FrameLayout(
         }
 
         init {
-            addView(text, LayoutParams(px(48), px(48)).apply { setMargins(px(16), px(8), 0, px(5)) })
+            addView(text, LayoutParams(px(48), px(if (inMenu) 32 else 48)).apply { setMargins(px(if (inMenu) 20 else 16), px(8), 0, px(5)) })
         }
 
         fun bind(c: Char) {
+            if (inMenu) {
+                text.textSize = 14f
+                text.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                text.setTextColor(Color.WHITE)
+                text.text = c.toString()
+                return
+            }
             text.text = c.lowercase()
             text.setTextColor(Color.WHITE)
             text.background = android.graphics.drawable.GradientDrawable().apply {
@@ -354,7 +397,14 @@ class AppListPage(context: Context, private val style: TileStyle) : FrameLayout(
 
         init {
             gravity = Gravity.CENTER_VERTICAL
-            addView(icon, LayoutParams(px(48), px(48)).apply { setMargins(px(16), px(5), 0, px(5)) })
+            if (inMenu) {
+                icon.plain = true
+                name.textSize = 15f
+                name.typeface = Typeface.DEFAULT
+                addView(icon, LayoutParams(px(32), px(32)).apply { setMargins(px(26), px(6), 0, px(6)) })
+            } else {
+                addView(icon, LayoutParams(px(48), px(48)).apply { setMargins(px(16), px(5), 0, px(5)) })
+            }
             addView(name)
         }
 
@@ -429,7 +479,8 @@ class AppListPage(context: Context, private val style: TileStyle) : FrameLayout(
         init {
             orientation = VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            addView(icon, LayoutParams(px(54), px(54)))
+            icon.plain = inMenu
+            px(if (inMenu) 44 else 54).let { addView(icon, LayoutParams(it, it)) }
             addView(name)
         }
 
@@ -463,13 +514,16 @@ class IconBox(context: Context, private val style: TileStyle) : View(context) {
     var app: AppInfo? = null
     var tile: Tile? = null
     var glyph = ""
+
+    /** Without the square, as in the Start menu. */
+    var plain = false
     private val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
     private val box = android.graphics.RectF()
     override fun onDraw(canvas: Canvas) {
         box.set(0f, 0f, width.toFloat(), height.toFloat())
         paint.color = (style.accent and 0xFFFFFF) or (0xA6 shl 24)
         val r = style.corner.coerceAtMost(width / 2f)
-        canvas.drawRoundRect(box, r, r, paint)
+        if (!plain) canvas.drawRoundRect(box, r, r, paint)
         paint.color = Color.WHITE
         if (glyph.isNotEmpty()) {
             paint.textSize = height * 0.5f
@@ -478,7 +532,7 @@ class IconBox(context: Context, private val style: TileStyle) : View(context) {
             return
         }
         val bmp = app?.let { style.apps.icon(it) } ?: tile?.let { style.apps.icon(it) } ?: return
-        box.inset(width * 0.15f, height * 0.15f)
+        if (!plain) box.inset(width * 0.15f, height * 0.15f)
         canvas.drawBitmap(bmp, null, box, paint)
     }
 }

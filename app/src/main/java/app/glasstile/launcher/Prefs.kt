@@ -112,6 +112,11 @@ class Prefs(context: Context) {
             ?.let { runCatching { GroupSetup.fromJson(JSONObject(it)) }.getOrNull() } ?: GroupSetup()
         set(v) = store.edit().putString("groupSetup", v.toJson().toString()).apply()
 
+    /** The Start button opens the floating [StartMenu] instead of the full app list. */
+    var startMenu: Boolean
+        get() = store.getBoolean("startMenu", true)
+        set(v) = store.edit().putBoolean("startMenu", v).apply()
+
     /** Show the app list as a grid instead of one app per line. */
     var appGrid: Boolean
         get() = store.getBoolean("appGrid", false)

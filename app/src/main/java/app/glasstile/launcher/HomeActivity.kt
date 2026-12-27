@@ -45,6 +45,8 @@ class HomeActivity : Activity(), Apps.Listener {
     private lateinit var undoBar: UndoBar
     private lateinit var startBar: StartBar
     private lateinit var water: WaterView
+    private lateinit var startMenu: StartMenu
+    private val lists get() = listOf(listPage, startMenu.list)
     private var groups: Groups? = null
     private lateinit var footer: View
     private var insetTop = 0
@@ -63,6 +65,7 @@ class HomeActivity : Activity(), Apps.Listener {
         startBar.invalidate()
         grid.invalidateTiles()
         listPage.refreshIcons()
+        startMenu.refreshIcons()
     }
 
     private val ticker = object : BroadcastReceiver() {
@@ -173,14 +176,7 @@ class HomeActivity : Activity(), Apps.Listener {
             addView(column)
             setOnScrollChangeListener { _, _, _, _, _ -> grid.invalidateTiles() }
         }
-        listPage = AppListPage(this, style).apply {
-            onLaunch = { app, v -> launch(app, v) }
-            onMenu = { app, v -> showMenu(app, null, v) }
-            onSettings = ::openSettings
-            frequent = { if (prefs.frequent) prefs.usage.top(System.currentTimeMillis()).mapNotNull(apps::exact) else emptyList() }
-            onShortcut = { t, v -> if (!apps.launchShortcut(t, v)) toast(getString(R.string.cannot_open_shortcut)) }
-            onSearchAction = ::search
-        }
+        listPage = newList()
         pager = Pager(this, start, listPage).apply {
             onScroll = {
                 progress = it
@@ -191,6 +187,17 @@ class HomeActivity : Activity(), Apps.Listener {
                 grid.invalidateTiles()
             }
             onPage = { if (it == 0) listPage.reset() else apps.loadAllShortcuts { if (pager.page == 1) listPage.shortcutsLoaded() } }
+        }
+        startMenu = StartMenu(this, style, newList()).apply {
+            pinned = { grid.snapshot().flatten().filter { it.canJoinFolder } }
+            frequent = { mostUsed().filter { it.key !in style.hidden } }
+            onLaunch = ::launch
+            onShortcut = ::launchShortcut
+            onMenu = { app, v -> showMenu(app, null, v) }
+            onSettings = ::openSettings
+            lock = { if (LockService.isEnabled(this@HomeActivity)) LockService::lock else null }
+            onOpened = { apps.loadAllShortcuts { list.shortcutsLoaded() } }
+            elevation = 9 * dp // Over the page and the undo message, under the Start button.
         }
         undoBar = UndoBar(this, onUndo = { tiles ->
             grid.setTiles(tiles)
@@ -223,6 +230,7 @@ class HomeActivity : Activity(), Apps.Listener {
             addView(backdropView)
             addView(pager)
             addView(water)
+            addView(startMenu)
             addView(startBar, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, 0, Gravity.BOTTOM))
             addView(
                 undoBar,
@@ -246,6 +254,15 @@ class HomeActivity : Activity(), Apps.Listener {
         grid.groups = groups
     }
 
+    private fun newList() = AppListPage(this, style).apply {
+        onLaunch = { app, v -> launch(app, v) }
+        onMenu = { app, v -> showMenu(app, null, v) }
+        onSettings = ::openSettings
+        frequent = ::mostUsed
+        onShortcut = ::launchShortcut
+        onSearchAction = ::search
+    }
+
     /** Fits the pages between the system bars and, if it is on, the Start bar. */
     private fun applyInsets() {
         // The bar would only be in the way on top of the keyboard.
@@ -258,6 +275,8 @@ class HomeActivity : Activity(), Apps.Listener {
         val bottom = insetBottom + bar
         start.setPadding(0, insetTop + (6 * dp).toInt(), 0, bottom)
         listPage.setInsets(insetTop, bottom)
+        startMenu.list.setInsets(0, 0)
+        startMenu.setInsets(insetTop, bottom)
         val space = (12 * dp).toInt()
         undoBar.layoutParams = (undoBar.layoutParams as FrameLayout.LayoutParams)
             .apply { if (bar > 0) setMargins(0, 0, 0, insetBottom) else setMargins(space, 0, space, bottom + space) }
@@ -275,12 +294,13 @@ class HomeActivity : Activity(), Apps.Listener {
         water.toggle()
     }
 
-    /** The Start button leads home from anywhere; on an untouched Start it opens the app list. */
+    /** The Start button leads home from anywhere. On Start it opens the menu, or else the app list. */
     private fun pressStart() {
         when {
             pager.page == 1 -> pager.show(0)
             grid.editing -> grid.exitEdit()
             grid.folderOpen -> grid.closeFolder()
+            prefs.startMenu -> startMenu.toggle()
             start.scrollY > 0 -> start.smoothScrollTo(0, 0)
             else -> pager.show(1)
         }
@@ -323,7 +343,7 @@ class HomeActivity : Activity(), Apps.Listener {
         widgets.start()
         switches.start()
         grid.refresh()
-        listPage.rebuild()
+        lists.forEach { it.rebuild() }
         grid.playEntrance(start.scrollY, start.height)
         grid.postDelayed(flipper, 2500)
     }
@@ -339,6 +359,7 @@ class HomeActivity : Activity(), Apps.Listener {
         grid.exitEdit()
         grid.closeFolder(animate = false)
         water.stop()
+        startMenu.close(animate = false)
         pager.show(0, smooth = false)
         undoBar.close()
     }
@@ -369,6 +390,7 @@ class HomeActivity : Activity(), Apps.Listener {
         if (!intent.hasCategory(Intent.CATEGORY_HOME)) return
         grid.exitEdit()
         grid.closeFolder()
+        startMenu.close()
         val visible = hasWindowFocus() || resumed
         pager.show(0, smooth = visible)
         if (visible) start.smoothScrollTo(0, 0) else start.scrollTo(0, 0)
@@ -377,6 +399,7 @@ class HomeActivity : Activity(), Apps.Listener {
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
         when {
+            startMenu.back() -> Unit
             grid.editing -> grid.exitEdit()
             pager.page == 1 -> if (!listPage.back()) pager.show(0)
             grid.folderOpen -> grid.closeFolder()
@@ -397,12 +420,13 @@ class HomeActivity : Activity(), Apps.Listener {
         keptTiles = emptyList() // Shortcuts of apps that have just come back need pinning again.
         keepOnlyUsed()
         grid.refresh()
-        listPage.rebuild()
+        lists.forEach { it.rebuild() }
     }
 
     override fun onIconLoaded() {
         grid.invalidateTiles()
         listPage.refreshIcons()
+        startMenu.refreshIcons()
     }
 
     override fun onPackageRemoved(packageName: String, user: UserHandle) {
@@ -456,6 +480,13 @@ class HomeActivity : Activity(), Apps.Listener {
             // Typically a tile from a backup: offer the store page.
             apps.loaded -> startSafely(Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=" + v.tile.key.substringBefore('/'))))
         }
+    }
+
+    private fun mostUsed(): List<AppInfo> =
+        if (prefs.frequent) prefs.usage.top(System.currentTimeMillis()).mapNotNull(apps::exact) else emptyList()
+
+    private fun launchShortcut(t: Tile, v: View) {
+        if (!apps.launchShortcut(t, v)) toast(getString(R.string.cannot_open_shortcut))
     }
 
     private fun launch(app: AppInfo, v: View) {
@@ -630,7 +661,7 @@ class HomeActivity : Activity(), Apps.Listener {
     private fun hide(app: AppInfo) {
         prefs.hidden = prefs.hidden + (app.key to app.label)
         style.read(prefs, dp)
-        listPage.rebuild()
+        lists.forEach { it.rebuild() }
         toast(getString(R.string.hidden_done, app.label))
     }
 

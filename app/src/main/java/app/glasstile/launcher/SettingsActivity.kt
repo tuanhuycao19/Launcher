@@ -103,6 +103,7 @@ class SettingsActivity : Activity() {
         toggle(R.string.white_icons, prefs.whiteIcons) { prefs.whiteIcons = it }
 
         toggle(R.string.start_bar_show, prefs.startBar) { prefs.startBar = it }
+        toggle(R.string.start_menu_show, prefs.startMenu) { prefs.startMenu = it }
         toggle(R.string.lunar_show, prefs.lunar) { prefs.lunar = it }
 
         header(R.string.group_heading)

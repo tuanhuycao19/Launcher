@@ -45,6 +45,7 @@ class HomeScreenTest {
     @Before
     fun installApps() {
         Prefs(context).askedDefault = true
+        Prefs(context).startMenu = false // Likewise.
         Prefs(context).autoGroup = false // Has its own test; the others count on the plain layout.
         val shadow = shadowOf(context.getSystemService(LauncherApps::class.java))
         val drawables = listOf(
@@ -958,5 +959,53 @@ class HomeScreenTest {
         assertEquals(null, tile("Zalo").tile.group)
         assertEquals("travel", Prefs(a).groupSetup.order.first())
         assertEquals(Prefs(a).groupSetup, GroupSetup.fromJson(Prefs(a).groupSetup.toJson()))
+    }
+
+    @Test
+    fun startMenuFloatsOverTheTiles() {
+        Prefs(context).startMenu = true
+        Prefs(context).usage = Usage(emptyMap()).opened("com.example.app9/.Main#0", 1).opened("com.example.app6/.Main#0", 1)
+        val a = home().get()
+        val menu = find<StartMenu>(a)
+        val bar = find<StartBar>(a)
+        val x = center(bar).first
+        val y = bar.top + 26 * a.resources.displayMetrics.density
+        assertFalse(menu.isOpen)
+        tap(a, x, y)
+        settle()
+        assertTrue(menu.isOpen)
+        assertEquals(0, find<Pager>(a).page) // The tiles stay where they are.
+        shot(a, "menu")
+        fun shown() = all(menu).filterIsInstance<android.widget.TextView>().filter { it.isShown }.map { it.text.toString() }
+        assertTrue(shown().containsAll(listOf("Đã ghim", "Đề xuất", "Điện thoại", "Zalo", "Bản đồ")))
+        val panel = menu.getChildAt(0)
+        assertTrue(panel.height < a.window.decorView.height * 0.85f && panel.bottom <= bar.top)
+
+        // All apps, with search, inside the panel; Back leads out step by step.
+        all(menu).filterIsInstance<android.widget.TextView>().first { it.text.startsWith("Tất cả") }.performClick()
+        settle()
+        shot(a, "menu_all")
+        assertTrue(menu.list.isShown)
+        @Suppress("DEPRECATION") a.onBackPressed()
+        assertFalse(menu.list.isShown)
+        assertTrue(menu.isOpen)
+        @Suppress("DEPRECATION") a.onBackPressed()
+        settle()
+        assertEquals(View.GONE, menu.visibility)
+
+        // The button closes it too, and so does a touch beside it, which goes no further.
+        tap(a, x, y)
+        settle()
+        tap(a, x, y)
+        settle()
+        assertEquals(View.GONE, menu.visibility)
+        val launched = ArrayList<String>()
+        find<TileGrid>(a).onLaunch = { launched += it.tile.label }
+        tap(a, x, y)
+        settle()
+        tap(a, x, 60f)
+        settle()
+        assertEquals(View.GONE, menu.visibility)
+        assertTrue(launched.isEmpty())
     }
 }

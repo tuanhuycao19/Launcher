@@ -340,7 +340,6 @@ class TileGrid(context: Context, private val style: TileStyle) : ViewGroup(conte
             val text = TextUtils.ellipsize(label, heading, width - 2 * side, TextUtils.TruncateAt.END)
             val y = s.top + HEADING * dp - 13 * dp
             canvas.drawText(text, 0, text.length, side, y, heading)
-            for (i in 0..2) canvas.drawCircle(width - side - (4 + i * 7) * dp, y - 9 * dp, 1.8f * dp, dots)
             if (s.views.isEmpty()) canvas.drawText(context.getString(R.string.group_empty), side, y + 36 * dp, hint)
         }
     }

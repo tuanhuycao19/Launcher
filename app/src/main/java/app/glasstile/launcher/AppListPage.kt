@@ -342,7 +342,7 @@ class AppListPage(context: Context, private val style: TileStyle) : FrameLayout(
     }
 
     private inner class AppRow(context: Context) : LinearLayout(context) {
-        private val icon = IconBox(context)
+        private val icon = IconBox(context, style)
         private val name = TextView(context).apply {
             textSize = 20f
             typeface = light
@@ -366,7 +366,7 @@ class AppListPage(context: Context, private val style: TileStyle) : FrameLayout(
     }
 
     private inner class ExtraRow(context: Context) : LinearLayout(context) {
-        private val icon = IconBox(context)
+        private val icon = IconBox(context, style)
         private fun line(size: Float, tint: Int) = TextView(context).apply {
             textSize = size
             typeface = light
@@ -416,7 +416,7 @@ class AppListPage(context: Context, private val style: TileStyle) : FrameLayout(
     }
 
     private inner class AppCell(context: Context) : LinearLayout(context) {
-        private val icon = IconBox(context)
+        private val icon = IconBox(context, style)
         private val name = TextView(context).apply {
             textSize = 12f
             gravity = Gravity.CENTER
@@ -446,30 +446,6 @@ class AppListPage(context: Context, private val style: TileStyle) : FrameLayout(
             }
         }
     }
-
-    private inner class IconBox(context: Context) : View(context) {
-        var app: AppInfo? = null
-        var tile: Tile? = null
-        var glyph = ""
-        private val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
-        private val box = android.graphics.RectF()
-        override fun onDraw(canvas: Canvas) {
-            box.set(0f, 0f, width.toFloat(), height.toFloat())
-            paint.color = (style.accent and 0xFFFFFF) or (0xA6 shl 24)
-            val r = style.corner.coerceAtMost(width / 2f)
-            canvas.drawRoundRect(box, r, r, paint)
-            paint.color = Color.WHITE
-            if (glyph.isNotEmpty()) {
-                paint.textSize = height * 0.5f
-                paint.textAlign = Paint.Align.CENTER
-                canvas.drawText(glyph, width / 2f, height * 0.5f - (paint.ascent() + paint.descent()) / 2, paint)
-                return
-            }
-            val bmp = app?.let { style.apps.icon(it) } ?: tile?.let { style.apps.icon(it) } ?: return
-            box.inset(width * 0.15f, height * 0.15f)
-            canvas.drawBitmap(bmp, null, box, paint)
-        }
-    }
 }
 
 /** What the search can do with the typed text itself. */
@@ -479,4 +455,30 @@ enum class SearchAction(val label: Int, val glyph: String) {
     YOUTUBE(R.string.search_youtube, "▶"),
     MAPS(R.string.search_maps, "◎"),
     STORE(R.string.search_store, "↓"),
+}
+
+/** An app's icon on a square of the accent colour. Set one of [app], [tile] and [glyph]. */
+@SuppressLint("ViewConstructor")
+class IconBox(context: Context, private val style: TileStyle) : View(context) {
+    var app: AppInfo? = null
+    var tile: Tile? = null
+    var glyph = ""
+    private val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+    private val box = android.graphics.RectF()
+    override fun onDraw(canvas: Canvas) {
+        box.set(0f, 0f, width.toFloat(), height.toFloat())
+        paint.color = (style.accent and 0xFFFFFF) or (0xA6 shl 24)
+        val r = style.corner.coerceAtMost(width / 2f)
+        canvas.drawRoundRect(box, r, r, paint)
+        paint.color = Color.WHITE
+        if (glyph.isNotEmpty()) {
+            paint.textSize = height * 0.5f
+            paint.textAlign = Paint.Align.CENTER
+            canvas.drawText(glyph, width / 2f, height * 0.5f - (paint.ascent() + paint.descent()) / 2, paint)
+            return
+        }
+        val bmp = app?.let { style.apps.icon(it) } ?: tile?.let { style.apps.icon(it) } ?: return
+        box.inset(width * 0.15f, height * 0.15f)
+        canvas.drawBitmap(bmp, null, box, paint)
+    }
 }

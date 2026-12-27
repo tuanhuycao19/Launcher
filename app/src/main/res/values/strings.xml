@@ -160,4 +160,11 @@
     <string name="group_rename">Đổi tên nhóm</string>
     <string name="group_delete">Xóa nhóm</string>
     <string name="group_empty">Kéo ô vào đây</string>
+    <string name="start_menu_show">Nút Start mở menu nổi kiểu Windows 11</string>
+    <string name="menu_pinned">Đã ghim</string>
+    <string name="menu_suggested">Đề xuất</string>
+    <string name="menu_often">Hay dùng</string>
+    <string name="menu_all">Tất cả</string>
+    <string name="back">Quay lại</string>
+    <string name="lock_now">Khóa màn hình</string>
 </resources>

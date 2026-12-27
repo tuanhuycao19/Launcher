@@ -37,6 +37,7 @@ class Backup private constructor(private val json: JSONObject, val tiles: List<T
         s.optJSONObject("groupWords")?.let { o ->
             prefs.groupWords = o.keys().asSequence().associateWith { Groups.parse(o.getString(it)) }
         }
+        prefs.startMenu = s.optBoolean("startMenu", prefs.startMenu)
         prefs.appGrid = s.optBoolean("appGrid", prefs.appGrid)
         prefs.lunar = s.optBoolean("lunar", prefs.lunar)
         prefs.frequent = s.optBoolean("frequent", prefs.frequent)
@@ -53,7 +54,7 @@ class Backup private constructor(private val json: JSONObject, val tiles: List<T
                 .put("swipeSearch", prefs.swipeSearch).put("background", prefs.background.name)
                 .put("startBar", prefs.startBar).put("waterButton", prefs.waterButton).put("waterSpeed", prefs.waterSpeed).put("waterBend", prefs.waterBend).put("waterFlood", prefs.waterFlood).put("autoGroup", prefs.autoGroup).put("groupSetup", prefs.groupSetup.toJson())
                 .put("groupWords", JSONObject(prefs.groupWords.mapValues { it.value.joinToString(", ") }))
-                .put("appGrid", prefs.appGrid).put("lunar", prefs.lunar).put("frequent", prefs.frequent)
+                .put("startMenu", prefs.startMenu).put("appGrid", prefs.appGrid).put("lunar", prefs.lunar).put("frequent", prefs.frequent)
                 .put("autoAccent", prefs.autoAccent).put("hidden", JSONObject(prefs.hidden))
                 .put("city", prefs.city?.toJson())
             // Android ties widgets to this installation, so they cannot be carried over.
